@@ -21,6 +21,19 @@ The examples save a screenshot as a small browser task. Use the same connection
 for the browser actions your application needs. They read the API key from
 `BROWSERTHING_API_KEY`.
 
+## Check which WebSocket endpoint you have
+
+A BrowserThing connection URL carries the Playwright protocol from
+`launchServer()`. Use `browserType.connect()` with that URL. A browser-level
+Chrome DevTools Protocol (CDP) URL, such as a CDP link for a
+[Cloudbrowser virtual browser](https://cloudbrowser.tv/virtual-browser), goes
+straight to that browser using `chromium.connectOverCDP()`. Both URL types can
+start with `ws://` or `wss://`.
+
+If `connectOverCDP()` reports a `Browser.getVersion` protocol error on a
+BrowserThing connection URL, switch to `connect()` before checking client and
+worker versions.
+
 ## Node.js
 
 ```sh
