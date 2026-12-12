@@ -58,11 +58,11 @@ echo "WORKER_API_KEY=$BROWSERTHING_API_KEY" >> .env
 docker compose up -d
 ```
 
-**2. Install the Playwright client.** The current release uses Playwright `1.65.0`:
+**2. Install the Playwright client.** The current release uses Playwright `1.65.2`:
 
 ```bash
 npm init -y
-npm install playwright@1.65.0
+npm install playwright@1.65.2
 ```
 
 **3. Run a browser task.** Save this as `browser-task.mjs`. This example saves
@@ -303,7 +303,7 @@ curl -s -H "$AUTH" localhost:8080/v1/workers                # the whole grid
 # Create a session, then connect to it by ID:
 curl -s -H "$AUTH" -X POST localhost:8080/v1/sessions \
   -H 'Content-Type: application/json' \
-  -d '{"browser": "chromium", "playwright_version": "1.65.0"}'
+  -d '{"browser": "chromium", "playwright_version": "1.65.2"}'
 # -> { "id": "..." }  connect to ws://localhost:8080/sessions/<id> with the same key
 
 curl -s -H "$AUTH" localhost:8080/v1/sessions/<id>          # inspect it
