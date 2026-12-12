@@ -1,5 +1,5 @@
 {
-  "release": "0.10.0",
-  "playwright": "1.65.0",
-  "playwrightPython": "1.65.0"
+  "release": "0.10.1",
+  "playwright": "1.65.2",
+  "playwrightPython": "1.65.2"
 }
