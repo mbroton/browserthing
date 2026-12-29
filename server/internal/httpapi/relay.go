@@ -34,6 +34,17 @@ type relayHandler struct {
 }
 
 const relayTransitionTimeout = 5 * time.Second
+const nodeMaxHeaderBytes = 16 << 10
+
+type handshakeRejection struct {
+	status  int
+	message string
+}
+
+func (e *handshakeRejection) Error() string { return e.message }
+func (e *handshakeRejection) Unwrap() error { return websocket.ErrBadHandshake }
+
+var errHeadersTooLarge = &handshakeRejection{http.StatusRequestHeaderFieldsTooLarge, "WebSocket request headers too large"}
 
 var sameWorkerRetryDelays = []time.Duration{
 	100 * time.Millisecond,
@@ -203,6 +214,11 @@ func (h *relayHandler) attach(w http.ResponseWriter, request *http.Request, sess
 	worker, err := h.dialWorkerWithRetry(request, session)
 	if err != nil {
 		h.failSession(session.ID)
+		if rejection, ok := errors.AsType[*handshakeRejection](err); ok {
+			h.logger.Warn("rejected handshake", "session_id", session.ID, "handshake_status", rejection.status, "error", err)
+			writeRelayError(w, rejection.status, rejection.message)
+			return
+		}
 		h.logger.Warn("dial session worker", "session_id", session.ID, "error", err)
 		writeRelayError(w, http.StatusBadGateway, "worker connection failed")
 		return
@@ -244,6 +260,9 @@ func (h *relayHandler) dialWorkerWithRetry(
 			return worker, nil
 		}
 		dialErrors = append(dialErrors, fmt.Errorf("worker %s: %w", session.WorkerID, err))
+		if _, ok := errors.AsType[*handshakeRejection](err); ok {
+			break
+		}
 		excludedWorkerIDs = append(excludedWorkerIDs, session.WorkerID)
 
 		if !isTemporaryDNSError(err) {
@@ -308,8 +327,10 @@ func (h *relayHandler) dialWorker(
 	session data.Session,
 ) (*websocket.Conn, error) {
 	headers := make(http.Header)
+	forwardedBytes := 0
 	if userAgent := request.UserAgent(); userAgent != "" {
 		headers.Set("User-Agent", userAgent)
+		forwardedBytes += len("User-Agent") + len(userAgent)
 	}
 	// Playwright changes this header set across client versions. Prefix
 	// forwarding is deliberate because the client is authenticated and the
@@ -321,13 +342,31 @@ func (h *relayHandler) dialWorker(
 		}
 		for _, value := range values {
 			headers.Add(name, value)
+			forwardedBytes += len(name) + len(value)
 		}
+	}
+	if forwardedBytes > nodeMaxHeaderBytes {
+		return nil, errHeadersTooLarge
 	}
 	headers.Set("x-pwd-session-id", session.ID.String())
 	dialer := websocket.Dialer{HandshakeTimeout: h.dialTimeout, NetDialContext: h.netDial}
 	connection, response, err := dialer.DialContext(ctx, session.WorkerAddress, headers)
 	if response != nil && response.Body != nil {
 		_ = response.Body.Close()
+	}
+	if response != nil && errors.Is(err, websocket.ErrBadHandshake) {
+		status := response.StatusCode
+		switch status {
+		case http.StatusBadRequest:
+			return nil, &handshakeRejection{status, "invalid WebSocket handshake"}
+		case http.StatusConflict:
+			return nil, &handshakeRejection{status, "session already has an attached client"}
+		case http.StatusPreconditionRequired:
+			return nil, &handshakeRejection{status, "incompatible Playwright version"}
+		case http.StatusRequestHeaderFieldsTooLarge:
+			return nil, errHeadersTooLarge
+		}
+		h.logger.Warn("worker handshake failed", "session_id", session.ID, "worker_id", session.WorkerID, "handshake_status", status)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("dialing worker: %w", err)

@@ -251,6 +251,13 @@ export class SessionGateway extends EventEmitter<GatewayEvents> {
         };
 
         socket.once('close', abortDial);
+        upstream.once('unexpected-response', (_request, response) => {
+            if (response.statusCode === 428 || response.statusCode === 431) {
+                rejectClient(response.statusCode, http.STATUS_CODES[response.statusCode]!);
+            } else {
+                rejectClient(502, 'Browser connection failed');
+            }
+        });
         upstream.once('open', acceptClient);
     }
 

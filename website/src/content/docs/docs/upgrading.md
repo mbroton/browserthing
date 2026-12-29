@@ -18,6 +18,10 @@ each release after your current one before you change the image tags. They
 describe the changes and any manual steps. Pin both images to the same
 BrowserThing release.
 
+Upgrade both components to handle WebSocket handshake rejections correctly.
+Older workers report browser version and header rejections as `502`. Older
+servers can mark a healthy worker as stalled after a rejected request.
+
 ## Preserve the Compose project and database
 
 Keep your existing `.env` file and Compose project name. If you change the
