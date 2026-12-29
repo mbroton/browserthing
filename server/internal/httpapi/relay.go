@@ -195,7 +195,6 @@ func (h *relayHandler) attach(w http.ResponseWriter, request *http.Request, sess
 			return
 		}
 		h.logger.Error("start relay session", "session_id", session.ID, "error", err)
-		h.failSession(session.ID)
 		writeRelayError(w, http.StatusInternalServerError, "internal server error")
 		return
 	}
