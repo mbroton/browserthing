@@ -148,6 +148,7 @@ WHERE id IN (
     FROM sessions AS candidate
     WHERE candidate.worker_id = sqlc.arg(worker_id)
       AND candidate.status = 'running'
+      AND candidate.terminating_at IS NULL
       AND candidate.started_at IS NOT NULL
       AND candidate.started_at < now() - sqlc.arg(grace_microseconds)::bigint * interval '1 microsecond'
       AND candidate.id != ALL(sqlc.arg(active_session_ids)::uuid[])

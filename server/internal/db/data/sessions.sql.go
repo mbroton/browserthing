@@ -199,6 +199,7 @@ WHERE id IN (
     FROM sessions AS candidate
     WHERE candidate.worker_id = $1
       AND candidate.status = 'running'
+      AND candidate.terminating_at IS NULL
       AND candidate.started_at IS NOT NULL
       AND candidate.started_at < now() - $2::bigint * interval '1 microsecond'
       AND candidate.id != ALL($3::uuid[])

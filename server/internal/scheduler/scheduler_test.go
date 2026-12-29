@@ -1145,6 +1145,33 @@ func TestScheduler_HeartbeatReconciliationAndRecycling(t *testing.T) {
 		assertSessionStatus(t, queries, otherSession, data.SessionStatusRunning)
 	})
 
+	t.Run("heartbeat leaves a deleted session for the relay to complete", func(t *testing.T) {
+		truncate(t, pool)
+		workerID := insertWorker(t, pool, queries, workerSpec{})
+		sessionID := insertSession(t, pool, queries, workerID, data.SessionStatusRunning)
+		if _, err := pool.Exec(t.Context(),
+			"UPDATE sessions SET started_at = now() - interval '1 minute' WHERE id = $1", sessionID,
+		); err != nil {
+			t.Fatalf("aging running session: %v", err)
+		}
+		if _, err := queries.TerminateSession(t.Context(), sessionID); err != nil {
+			t.Fatalf("TerminateSession() returned an error: %v", err)
+		}
+
+		_, _, failed, err := newTestScheduler(pool, 0, 50).Heartbeat(t.Context(), workerID, []uuid.UUID{})
+		if err != nil {
+			t.Fatalf("Heartbeat() returned an error: %v", err)
+		}
+		if len(failed) != 0 {
+			t.Fatalf("Heartbeat() failed IDs = %v, want none", failed)
+		}
+		assertSessionStatus(t, queries, sessionID, data.SessionStatusRunning)
+		if _, err := queries.CompleteSession(t.Context(), sessionID); err != nil {
+			t.Fatalf("CompleteSession() returned an error: %v", err)
+		}
+		assertSessionStatus(t, queries, sessionID, data.SessionStatusCompleted)
+	})
+
 	t.Run("reconciliation grace starts when session starts", func(t *testing.T) {
 		truncate(t, pool)
 		workerID := insertWorker(t, pool, queries, workerSpec{maxSlots: 1})
