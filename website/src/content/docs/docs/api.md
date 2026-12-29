@@ -136,6 +136,9 @@ This attaches to a pending session. It does not resume a session after its
 connection has closed. The connecting client's major and minor version must
 match the session's worker.
 
+If two clients try to attach to the same session, only one can start it.
+The other client can cancel its attempt without closing the active connection.
+
 ## Inspect or terminate a session
 
 | Method and path | Purpose |

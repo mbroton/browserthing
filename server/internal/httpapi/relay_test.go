@@ -596,6 +596,49 @@ func TestRelay_ExplicitAttachAndTermination(t *testing.T) {
 	_ = missingResponse.Body.Close()
 }
 
+func TestRelay_CancelledAttachPreservesRunningSession(t *testing.T) {
+	pool := newMigratedTestPool(t)
+	queries := data.New(pool)
+	worker := newEchoWorker(t)
+	insertRelayWorker(t, queries, worker.wsURL(), "chromium", "1.62.1", 1)
+	logger := testLogger(io.Discard)
+	manager := newTestRelayManager(queries, logger, relay.Options{})
+	server := newRelayHTTPServer(t, pool, NoAuthAuthenticator{}, manager, logger, 0)
+
+	session := createSession(t, server.URL, "")
+	pending, err := queries.GetSession(t.Context(), session.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := "/sessions/" + session.ID.String()
+	client, _, err := websocket.DefaultDialer.Dial(wsURL(server.URL)+path, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	assertMessage(t, client, []byte("worker-ready"))
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	handler := relayHandler{queries: queries, manager: manager, logger: logger}
+	handler.attach(httptest.NewRecorder(), httptest.NewRequestWithContext(ctx, http.MethodGet, path, nil), pending)
+
+	current, err := queries.GetSession(t.Context(), session.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if current.Status != data.SessionStatusRunning {
+		t.Fatalf("session after cancelled attach = %q, want running", current.Status)
+	}
+	waitForSession(t, queries, session.ID, func(s data.Session) bool {
+		return s.LastHeartbeat.After(current.LastHeartbeat)
+	})
+	if err := client.WriteMessage(websocket.BinaryMessage, []byte("still connected")); err != nil {
+		t.Fatal(err)
+	}
+	assertMessage(t, client, []byte("still connected"))
+}
+
 func TestRelay_VersionRoutingAndDialFailure(t *testing.T) {
 	pool := newMigratedTestPool(t)
 	queries := data.New(pool)
