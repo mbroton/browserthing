@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -766,12 +767,83 @@ func TestRelay_VersionRoutingAndDialFailure(t *testing.T) {
 		}
 	})
 
-	t.Run("dial failure retries on a compatible worker", func(t *testing.T) {
+	for _, rejection := range []struct {
+		status    int
+		message   string
+		options   string
+		wantDials int32
+	}{
+		{428, "incompatible Playwright version", "reject", 1},
+		{431, "WebSocket request headers too large", "reject", 1},
+		{431, "WebSocket request headers too large", strings.Repeat("x", 512000), 0},
+	} {
+		t.Run("request rejection "+http.StatusText(rejection.status), func(t *testing.T) {
+			truncateTables(t, pool)
+			echo := newEchoWorker(t)
+			var rejections atomic.Int32
+			handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Header.Get("X-Playwright-Options") != "" {
+					rejections.Add(1)
+					http.Error(w, "private worker details", rejection.status)
+					return
+				}
+				echo.server.Config.Handler.ServeHTTP(w, r)
+			})
+			var ids [2]uuid.UUID
+			for i := range ids {
+				worker := httptest.NewServer(handler)
+				t.Cleanup(worker.Close)
+				ids[i] = insertRelayWorker(t, queries, wsURL(worker.URL), "chromium", "1.62.1", 1)
+			}
+			var logs lockedBuffer
+			logger := testLogger(&logs)
+			manager := newTestRelayManager(queries, logger, relay.Options{})
+			server := newRelayHTTPServer(t, pool, NoAuthAuthenticator{}, manager, logger, 0)
+			url := wsURL(server.URL) + "/"
+			_, response, err := websocket.DefaultDialer.Dial(url, http.Header{"X-Playwright-Options": {rejection.options}})
+			if err == nil || response == nil {
+				t.Fatalf("expected handshake rejection, got response %v, error %v", response, err)
+			}
+			body, err := io.ReadAll(response.Body)
+			_ = response.Body.Close()
+			if err != nil || response.StatusCode != rejection.status ||
+				strings.TrimSpace(string(body)) != `{"message":"`+rejection.message+`"}` {
+				t.Errorf("response = %d %s, error = %v; want %d %q", response.StatusCode, body, err, rejection.status, rejection.message)
+			}
+			if got := rejections.Load(); got != rejection.wantDials {
+				t.Errorf("rejected handshakes = %d, want %d", got, rejection.wantDials)
+			}
+			if !strings.Contains(logs.String(), `"handshake_status":`+strconv.Itoa(rejection.status)) {
+				t.Errorf("missing handshake status %d in logs", rejection.status)
+			}
+			if session := latestSession(t, pool, queries); session.Status != data.SessionStatusFailed {
+				t.Errorf("rejected session status = %q, want failed", session.Status)
+			}
+			for _, id := range ids {
+				worker, err := queries.GetWorker(t.Context(), id)
+				if err != nil || worker.Status != data.WorkerStatusAvailable {
+					t.Errorf("worker %s status = %q, error = %v; want available", id, worker.Status, err)
+				}
+			}
+			client, response, err := websocket.DefaultDialer.Dial(url, nil)
+			if err != nil {
+				t.Fatalf("next connection = %v, error = %v; want 101", response, err)
+			}
+			defer client.Close()
+			assertMessage(t, client, []byte("worker-ready"))
+			closeWebSocket(t, client, websocket.CloseNormalClosure, "done")
+			_ = receiveClose(t, echo, latestSession(t, pool, queries).ID)
+		})
+	}
+
+	testWorkerFailure := func(t *testing.T, status int, wantDials int32) {
 		truncateTables(t, pool)
 		var failedDials atomic.Int32
 		failedServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-			failedDials.Add(1)
-			http.Error(w, "not a WebSocket worker", http.StatusServiceUnavailable)
+			if failedDials.Add(1) == 1 && status == http.StatusConflict {
+				panic(http.ErrAbortHandler)
+			}
+			http.Error(w, http.StatusText(status), status)
 		}))
 		t.Cleanup(failedServer.Close)
 		failedWorkerID := insertRelayWorker(
@@ -847,16 +919,25 @@ func TestRelay_VersionRoutingAndDialFailure(t *testing.T) {
 		if replacementWorker.LifetimeSessions != 1 {
 			t.Fatalf("replacement lifetime sessions = %d, want 1", replacementWorker.LifetimeSessions)
 		}
-		if failedDials.Load() != 1 || replacement.upgrades.Load() != 1 || incompatible.upgrades.Load() != 0 {
+		if failedDials.Load() != wantDials || replacement.upgrades.Load() != 1 || incompatible.upgrades.Load() != 0 {
 			t.Fatalf(
-				"dial attempts = failed:%d replacement:%d incompatible:%d, want 1/1/0",
+				"dial attempts = failed:%d replacement:%d incompatible:%d, want %d/1/0",
 				failedDials.Load(),
 				replacement.upgrades.Load(),
 				incompatible.upgrades.Load(),
+				wantDials,
 			)
 		}
 		closeWebSocket(t, client, websocket.CloseNormalClosure, "done")
 		_ = receiveClose(t, replacement, session.ID)
+	}
+
+	t.Run("dial failure retries on a compatible worker", func(t *testing.T) {
+		testWorkerFailure(t, http.StatusServiceUnavailable, 1)
+	})
+
+	t.Run("worker conflict after a lost handshake moves the session", func(t *testing.T) {
+		testWorkerFailure(t, http.StatusConflict, 2)
 	})
 
 	t.Run("dial failure with no replacement returns bad gateway", func(t *testing.T) {

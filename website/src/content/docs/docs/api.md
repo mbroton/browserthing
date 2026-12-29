@@ -178,7 +178,10 @@ pool of the session.
 
 The relay forwards `User-Agent` and `x-playwright-*` headers to workers, plus
 its own `x-pwd-session-id`. It does not forward client authorization, cookies,
-or query tokens to the worker.
+or query tokens to the worker. If the names and values of the forwarded client
+headers exceed 16 KiB in total, the relay returns `431` before it connects to
+the worker. Allow space for the other handshake headers. The worker and
+browser apply their limits to the full handshake.
 
 ## Error responses
 

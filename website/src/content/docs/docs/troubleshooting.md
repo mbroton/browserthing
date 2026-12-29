@@ -38,8 +38,16 @@ REST requests and failed WebSocket connections can return these statuses:
 | `409` | A session already has a client, or the attaching client's Playwright version does not match. | Read the error message. Use a new session or a matching client version. |
 | `410` | The session is completed, failed, or expired. | Create a new session. A closed session cannot be resumed. |
 | `422` | A REST request has invalid fields, or requests `mode: dedicated`, which is not supported. | Check the response details. Omit `mode` or use `default`; check the browser type and version. |
+| `428` | Playwright rejected the client version during the browser handshake. | Match the client's Playwright major and minor versions to the worker. |
 | `429` | All matching capacity is busy and the queue is full or disabled. | Close unused sessions, reduce concurrency, or add workers. |
+| `431` | The WebSocket headers exceed the relay, worker, or browser header limit. | Reduce the size of `User-Agent` and `x-playwright-*` headers. |
+| `502` | The relay could not connect to a usable worker. | Check worker connectivity, browser health, and the server logs. |
 | `503` | A queued request timed out, the server is shutting down, or the authentication service is unavailable. | Read the error body. Check worker availability, browser/version matches, database access, and server logs. Admission errors include `Retry-After: 1`. |
+
+If the worker returns `428` or `431`, or the forwarded headers exceed the
+relay's size limit, the relay fails that session. It keeps the worker available
+and does not try another worker. The server logs the rejection code as
+`handshake_status`.
 
 The `409` and `410` statuses apply when attaching to `/sessions/{id}`. Read a
 REST error body with `curl -sS -i`; `curl -f` hides the response body.

@@ -48,6 +48,25 @@ test('rejects missing, invalid, and duplicate session IDs', async t => {
     await waitForClose(first);
 });
 
+test('preserves browser version and header rejections but reports browser failures as 502', async t => {
+    let status = 428;
+    const browser = http.createServer((_request, response) => response.writeHead(status).end());
+    await listen(browser);
+    t.after(() => browser.close());
+    const address = browser.address();
+    assert.ok(address && typeof address !== 'string');
+    const gateway = new SessionGateway(`ws://127.0.0.1:${address.port}`, 0, '127.0.0.1');
+    await gateway.start();
+    t.after(() => gateway.shutdown());
+    const url = `ws://127.0.0.1:${gateway.listeningPort}`;
+
+    assert.equal(await refusedStatus(url, sessionId), 428);
+    status = 431;
+    assert.equal(await refusedStatus(url, sessionId), 431);
+    status = 503;
+    assert.equal(await refusedStatus(url, sessionId), 502);
+});
+
 test('forwards only Playwright headers and User-Agent', async t => {
     const fixture = await createFixture();
     t.after(() => fixture.close());
