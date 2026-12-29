@@ -15,6 +15,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/gorilla/websocket"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"server/internal/db/data"
 	"server/internal/relay"
@@ -22,6 +23,7 @@ import (
 )
 
 type relayHandler struct {
+	pool           *pgxpool.Pool
 	queries        *data.Queries
 	authenticator  Authenticator
 	scheduler      *scheduler.Scheduler
@@ -55,6 +57,7 @@ var sameWorkerRetryDelays = []time.Duration{
 
 func registerRelayRoutes(
 	mux *http.ServeMux,
+	pool *pgxpool.Pool,
 	queries *data.Queries,
 	authenticator Authenticator,
 	sessionScheduler *scheduler.Scheduler,
@@ -64,6 +67,7 @@ func registerRelayRoutes(
 	logger *slog.Logger,
 ) {
 	handler := &relayHandler{
+		pool:           pool,
 		queries:        queries,
 		authenticator:  authenticator,
 		scheduler:      sessionScheduler,
@@ -71,6 +75,7 @@ func registerRelayRoutes(
 		defaultBrowser: defaultBrowser,
 		dialTimeout:    dialTimeout,
 		logger:         logger,
+		upgrader:       websocket.Upgrader{HandshakeTimeout: relayTransitionTimeout},
 	}
 	mux.HandleFunc("GET /{$}", handler.implicit)
 	mux.HandleFunc("GET /sessions/{id}", handler.explicit)
@@ -145,6 +150,10 @@ func (h *relayHandler) explicit(w http.ResponseWriter, request *http.Request) {
 	switch session.Status {
 	case data.SessionStatusPending:
 	case data.SessionStatusRunning:
+		if session.TerminatingAt != nil {
+			writeRelayError(w, http.StatusGone, "session is no longer available")
+			return
+		}
 		writeRelayError(w, http.StatusConflict, "session already has an attached client")
 		return
 	default:
@@ -223,25 +232,91 @@ func (h *relayHandler) attach(w http.ResponseWriter, request *http.Request, sess
 		return
 	}
 
-	client, err := h.upgrader.Upgrade(w, request, nil)
-	if err != nil {
-		closeErr := relay.ClosePeer(worker, websocket.CloseInternalServerErr, "client upgrade failed")
-		if connectionErr := worker.Close(); connectionErr != nil {
-			closeErr = errors.Join(closeErr, connectionErr)
-		}
-		if closeErr != nil &&
-			!errors.Is(closeErr, websocket.ErrCloseSent) &&
-			!errors.Is(closeErr, net.ErrClosed) {
-			h.logger.Debug("close worker after client upgrade failure", "session_id", session.ID, "error", closeErr)
-		}
-		h.failSession(session.ID)
-		h.logger.Warn("upgrade relay client", "session_id", session.ID, "error", err)
+	client, ok := h.upgradeLiveSession(w, request, session.ID, worker)
+	if !ok {
 		return
 	}
 	if err := h.manager.Run(reservation, client, worker); err != nil &&
 		!errors.Is(err, relay.ErrDraining) &&
 		!errors.Is(err, relay.ErrDuplicateRelay) {
 		h.logger.Error("run relay", "session_id", session.ID, "error", err)
+	}
+}
+
+// upgradeLiveSession holds a row lock on the session across the WebSocket
+// upgrade so a concurrent DELETE either commits before the upgrade (causing
+// this attach to return 410 without upgrading) or waits until the upgrade has
+// completed before marking the session for termination.
+func (h *relayHandler) upgradeLiveSession(
+	w http.ResponseWriter,
+	request *http.Request,
+	sessionID uuid.UUID,
+	worker *websocket.Conn,
+) (*websocket.Conn, bool) {
+	tx, err := h.pool.Begin(request.Context())
+	if err != nil {
+		h.closeWorker(sessionID, worker, websocket.CloseInternalServerErr, "session check failed")
+		h.failSession(sessionID)
+		h.logger.Error("begin relay upgrade check", "session_id", sessionID, "error", err)
+		writeRelayError(w, http.StatusInternalServerError, "internal server error")
+		return nil, false
+	}
+	defer func() {
+		if rollbackErr := tx.Rollback(context.Background()); rollbackErr != nil && !errors.Is(rollbackErr, pgx.ErrTxClosed) {
+			h.logger.Debug("rollback relay upgrade check", "session_id", sessionID, "error", rollbackErr)
+		}
+	}()
+
+	locked, err := h.queries.WithTx(tx).LockSession(request.Context(), sessionID)
+	if err != nil {
+		_ = tx.Rollback(context.Background())
+		h.closeWorker(sessionID, worker, websocket.CloseInternalServerErr, "session check failed")
+		h.failSession(sessionID)
+		h.logger.Error("lock relay session before upgrade", "session_id", sessionID, "error", err)
+		writeRelayError(w, http.StatusInternalServerError, "internal server error")
+		return nil, false
+	}
+	if locked.Status != data.SessionStatusRunning || locked.TerminatingAt != nil {
+		_ = tx.Rollback(context.Background())
+		h.closeWorker(sessionID, worker, websocket.CloseGoingAway, "session terminated")
+		if locked.Status == data.SessionStatusRunning {
+			h.completeSession(sessionID)
+		}
+		writeRelayError(w, http.StatusGone, "session is no longer available")
+		return nil, false
+	}
+
+	client, err := h.upgrader.Upgrade(w, request, nil)
+	if err != nil {
+		_ = tx.Rollback(context.Background())
+		h.closeWorker(sessionID, worker, websocket.CloseInternalServerErr, "client upgrade failed")
+		h.failSession(sessionID)
+		h.logger.Warn("upgrade relay client", "session_id", sessionID, "error", err)
+		return nil, false
+	}
+
+	commitCtx, cancel := context.WithTimeout(context.Background(), relayTransitionTimeout)
+	defer cancel()
+	if err := tx.Commit(commitCtx); err != nil {
+		_ = relay.ClosePeer(client, websocket.CloseInternalServerErr, "session commit failed")
+		_ = client.Close()
+		h.closeWorker(sessionID, worker, websocket.CloseInternalServerErr, "session commit failed")
+		h.failSession(sessionID)
+		h.logger.Error("commit relay upgrade check", "session_id", sessionID, "error", err)
+		return nil, false
+	}
+	return client, true
+}
+
+func (h *relayHandler) closeWorker(sessionID uuid.UUID, worker *websocket.Conn, code int, reason string) {
+	closeErr := relay.ClosePeer(worker, code, reason)
+	if connectionErr := worker.Close(); connectionErr != nil {
+		closeErr = errors.Join(closeErr, connectionErr)
+	}
+	if closeErr != nil &&
+		!errors.Is(closeErr, websocket.ErrCloseSent) &&
+		!errors.Is(closeErr, net.ErrClosed) {
+		h.logger.Debug("close worker before relay start", "session_id", sessionID, "error", closeErr)
 	}
 }
 
@@ -378,11 +453,19 @@ func (h *relayHandler) writeRejectedStart(w http.ResponseWriter, request *http.R
 		writeRelayError(w, http.StatusGone, "session is no longer available")
 		return
 	}
-	if session.Status == data.SessionStatusRunning {
+	if session.Status == data.SessionStatusRunning && session.TerminatingAt == nil {
 		writeRelayError(w, http.StatusConflict, "session already has an attached client")
 		return
 	}
 	writeRelayError(w, http.StatusGone, "session is no longer available")
+}
+
+func (h *relayHandler) completeSession(sessionID uuid.UUID) {
+	ctx, cancel := context.WithTimeout(context.Background(), relayTransitionTimeout)
+	defer cancel()
+	if _, err := h.queries.CompleteSession(ctx, sessionID); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		h.logger.Error("complete relay session", "session_id", sessionID, "error", err)
+	}
 }
 
 func (h *relayHandler) failSession(sessionID uuid.UUID) {

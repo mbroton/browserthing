@@ -116,9 +116,11 @@ worker's WebSocket payload limit is the backstop. This design replaces a
 relay read limit, which would reject messages before the worker can apply its
 own limit.
 
-`DELETE /v1/sessions/{id}` completes a pending or running session. The relay
-owner sees the change on its next session heartbeat and closes both WebSocket
-peers with code `1001`. The maximum normal detection delay is one
+`DELETE /v1/sessions/{id}` completes a `pending` session immediately and frees
+its worker slot. For a `running` session, it marks the session for termination;
+the relay owner sees the change on its next session heartbeat, closes both
+WebSocket peers with code `1001`, and then completes the session and frees its
+worker slot. The maximum normal detection delay is one
 `SESSION_HEARTBEAT_INTERVAL`.
 
 Manage API keys with the `apikey` command:

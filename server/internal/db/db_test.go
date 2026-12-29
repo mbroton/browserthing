@@ -407,11 +407,96 @@ func TestQueries(t *testing.T) {
 	if err != nil {
 		t.Fatalf("TerminateSession() returned an error: %v", err)
 	}
-	if terminated.Status != data.SessionStatusCompleted {
-		t.Fatalf("TerminateSession().Status = %q, want %q", terminated.Status, data.SessionStatusCompleted)
+	if terminated.Status != data.SessionStatusCompleted || terminated.TerminatingAt != nil {
+		t.Fatalf("TerminateSession(pending) = status %q terminating_at %v, want completed/nil", terminated.Status, terminated.TerminatingAt)
+	}
+	pendingNotifyCtx, cancelPendingNotify := context.WithTimeout(t.Context(), time.Second)
+	defer cancelPendingNotify()
+	if _, err := capacityListener.Conn().WaitForNotification(pendingNotifyCtx); err != nil {
+		t.Fatalf("waiting for pending TerminateSession() capacity notification: %v", err)
 	}
 	if _, err := queries.TerminateSession(t.Context(), pendingSessionID); !errors.Is(err, pgx.ErrNoRows) {
 		t.Fatalf("second TerminateSession() error = %v, want %v", err, pgx.ErrNoRows)
+	}
+
+	runningSessionID := testUUID(6)
+	mustInsertTestSession(t, pool, testSessionSpec{
+		id:       runningSessionID,
+		workerID: workerID,
+		status:   data.SessionStatusRunning,
+	})
+	terminatedRunning, err := queries.TerminateSession(t.Context(), runningSessionID)
+	if err != nil {
+		t.Fatalf("TerminateSession(running) returned an error: %v", err)
+	}
+	if terminatedRunning.Status != data.SessionStatusRunning || terminatedRunning.TerminatingAt == nil {
+		t.Fatalf("TerminateSession(running) = status %q terminating_at %v, want running with terminating_at set", terminatedRunning.Status, terminatedRunning.TerminatingAt)
+	}
+	if _, err := pool.Exec(t.Context(), "SELECT pg_notify('capacity_changed', 'after-running-terminate')"); err != nil {
+		t.Fatalf("emitting sentinel capacity notification: %v", err)
+	}
+	sentinelCtx, cancelSentinel := context.WithTimeout(t.Context(), time.Second)
+	defer cancelSentinel()
+	sentinel, err := capacityListener.Conn().WaitForNotification(sentinelCtx)
+	if err != nil {
+		t.Fatalf("waiting for sentinel capacity notification: %v", err)
+	}
+	if sentinel.Payload != "after-running-terminate" {
+		t.Fatalf("unexpected notification payload %q before sentinel; TerminateSession(running) must not notify capacity_changed", sentinel.Payload)
+	}
+	if _, err := queries.TerminateSession(t.Context(), runningSessionID); !errors.Is(err, pgx.ErrNoRows) {
+		t.Fatalf("second TerminateSession(running) error = %v, want %v", err, pgx.ErrNoRows)
+	}
+	if _, err := queries.RenewSessionHeartbeat(t.Context(), runningSessionID); !errors.Is(err, pgx.ErrNoRows) {
+		t.Fatalf("RenewSessionHeartbeat() for terminating session error = %v, want %v", err, pgx.ErrNoRows)
+	}
+	if _, err := queries.ReassignRunningSession(t.Context(), data.ReassignRunningSessionParams{
+		WorkerID:          workerID,
+		PlaywrightVersion: "1.58.2",
+		WorkerAddress:     "ws://worker:3001",
+		ID:                runningSessionID,
+	}); !errors.Is(err, pgx.ErrNoRows) {
+		t.Fatalf("ReassignRunningSession() for terminating session error = %v, want %v", err, pgx.ErrNoRows)
+	}
+	completedRunning, err := queries.CompleteSession(t.Context(), runningSessionID)
+	if err != nil {
+		t.Fatalf("CompleteSession() for terminating session returned an error: %v", err)
+	}
+	if completedRunning.Status != data.SessionStatusCompleted {
+		t.Fatalf("CompleteSession() for terminating session status = %q, want %q", completedRunning.Status, data.SessionStatusCompleted)
+	}
+	completedNotifyCtx, cancelCompletedNotify := context.WithTimeout(t.Context(), time.Second)
+	defer cancelCompletedNotify()
+	if _, err := capacityListener.Conn().WaitForNotification(completedNotifyCtx); err != nil {
+		t.Fatalf("waiting for CompleteSession() capacity notification on terminating session: %v", err)
+	}
+
+	failingTerminatedID := testUUID(7)
+	mustInsertTestSession(t, pool, testSessionSpec{
+		id:       failingTerminatedID,
+		workerID: workerID,
+		status:   data.SessionStatusRunning,
+	})
+	if _, err := queries.TerminateSession(t.Context(), failingTerminatedID); err != nil {
+		t.Fatalf("TerminateSession(failingTerminated) returned an error: %v", err)
+	}
+	failedTerminated, err := queries.FailSession(t.Context(), failingTerminatedID)
+	if err != nil {
+		t.Fatalf("FailSession() for terminating session returned an error: %v", err)
+	}
+	if failedTerminated.Status != data.SessionStatusCompleted {
+		t.Fatalf("FailSession() for terminating session status = %q, want %q", failedTerminated.Status, data.SessionStatusCompleted)
+	}
+	failedNotifyCtx, cancelFailedNotify := context.WithTimeout(t.Context(), time.Second)
+	defer cancelFailedNotify()
+	if _, err := capacityListener.Conn().WaitForNotification(failedNotifyCtx); err != nil {
+		t.Fatalf("waiting for FailSession() capacity notification on terminating session: %v", err)
+	}
+	if _, err := pool.Exec(t.Context(), "DELETE FROM sessions WHERE id = $1", failingTerminatedID); err != nil {
+		t.Fatalf("deleting failed-terminated test session: %v", err)
+	}
+	if _, err := pool.Exec(t.Context(), "DELETE FROM sessions WHERE id = $1", runningSessionID); err != nil {
+		t.Fatalf("deleting running termination test session: %v", err)
 	}
 	if _, err := pool.Exec(t.Context(), "DELETE FROM sessions WHERE id = $1", pendingSessionID); err != nil {
 		t.Fatalf("deleting terminated transition test session: %v", err)

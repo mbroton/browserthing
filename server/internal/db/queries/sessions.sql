@@ -3,6 +3,12 @@ SELECT *
 FROM sessions
 WHERE id = $1;
 
+-- name: LockSession :one
+SELECT *
+FROM sessions
+WHERE id = $1
+FOR UPDATE;
+
 -- StartSession is intentionally unused until the PR 4 relay attaches sessions.
 -- name: StartSession :one
 UPDATE sessions
@@ -32,7 +38,10 @@ CROSS JOIN notified;
 -- name: FailSession :one
 WITH updated AS (
     UPDATE sessions
-    SET status = 'failed'
+    SET status = CASE
+            WHEN terminating_at IS NULL THEN 'failed'::session_status
+            ELSE 'completed'::session_status
+        END
     WHERE id = $1
       AND status IN ('pending', 'running')
     RETURNING sessions.*
@@ -47,23 +56,35 @@ CROSS JOIN notified;
 -- name: TerminateSession :one
 WITH updated AS (
     UPDATE sessions
-    SET status = 'completed'
+    SET status = CASE
+            WHEN status = 'pending' THEN 'completed'
+            ELSE status
+        END,
+        terminating_at = CASE
+            WHEN status = 'running' THEN now()
+            ELSE terminating_at
+        END
     WHERE id = $1
-      AND status IN ('pending', 'running')
+      AND (
+          status = 'pending'
+          OR (status = 'running' AND terminating_at IS NULL)
+      )
     RETURNING sessions.*
-), notified AS (
+), notified AS MATERIALIZED (
     SELECT pg_notify('capacity_changed', '')
     FROM updated
+    WHERE status = 'completed'
 )
 SELECT updated.*
 FROM updated
-CROSS JOIN notified;
+LEFT JOIN notified ON true;
 
 -- name: RenewSessionHeartbeat :one
 UPDATE sessions
 SET last_heartbeat = now()
 WHERE id = $1
   AND status = 'running'
+  AND terminating_at IS NULL
 RETURNING *;
 
 -- name: CountRunningSessionsByWorker :one
@@ -154,6 +175,7 @@ SET worker_id = sqlc.arg(worker_id),
 -- reassignment must never revive or move a session that has since ended.
 WHERE id = sqlc.arg(id)
   AND status = 'running'
+  AND terminating_at IS NULL
 RETURNING *;
 
 -- name: ListSessionsByWorker :many

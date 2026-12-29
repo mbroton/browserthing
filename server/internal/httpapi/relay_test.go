@@ -1895,6 +1895,7 @@ func newRelayHTTPServerWithNetDial(
 ) *httptest.Server {
 	t.Helper()
 	handler := &relayHandler{
+		pool:           pool,
 		queries:        data.New(pool),
 		authenticator:  NoAuthAuthenticator{},
 		scheduler:      newTestSchedulerForRelay(pool, 0),
@@ -1903,6 +1904,7 @@ func newRelayHTTPServerWithNetDial(
 		dialTimeout:    250 * time.Millisecond,
 		netDial:        netDial,
 		logger:         logger,
+		upgrader:       websocket.Upgrader{HandshakeTimeout: relayTransitionTimeout},
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", handler.implicit)

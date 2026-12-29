@@ -155,9 +155,11 @@ curl -fsS -X DELETE -H "Authorization: Bearer $BROWSERTHING_API_KEY" http://loca
 `GET` returns `200 OK` with the session object. A successful `DELETE` returns
 `204 No Content` with no response body. An unknown ID returns `404 Not Found`.
 
-For a running session, the relay notices deletion on its next heartbeat and
-closes both WebSocket peers with code `1001`. The normal delay is at most one
-`SESSION_HEARTBEAT_INTERVAL` (10 seconds by default).
+For a `pending` session, `DELETE` marks the session `completed` and frees its
+worker slot immediately. For a `running` session, the relay notices deletion on
+its next heartbeat, closes both WebSocket peers with code `1001`, and then marks
+the session `completed` and frees its worker slot. The normal delay is at most
+one `SESSION_HEARTBEAT_INTERVAL` (10 seconds by default).
 
 ## WebSocket routes
 

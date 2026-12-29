@@ -19,12 +19,12 @@ WITH updated AS (
     SET status = 'completed'
     WHERE id = $1
       AND status = 'running'
-    RETURNING sessions.id, sessions.worker_id, sessions.browser, sessions.playwright_version, sessions.worker_address, sessions.mode, sessions.status, sessions.created_by_key, sessions.created_at, sessions.started_at, sessions.expires_at, sessions.last_heartbeat, sessions.keep_alive_ms, sessions.connect_metadata, sessions.pool
+    RETURNING sessions.id, sessions.worker_id, sessions.browser, sessions.playwright_version, sessions.worker_address, sessions.mode, sessions.status, sessions.created_by_key, sessions.created_at, sessions.started_at, sessions.expires_at, sessions.last_heartbeat, sessions.keep_alive_ms, sessions.connect_metadata, sessions.pool, sessions.terminating_at
 ), notified AS (
     SELECT pg_notify('capacity_changed', '')
     FROM updated
 )
-SELECT updated.id, updated.worker_id, updated.browser, updated.playwright_version, updated.worker_address, updated.mode, updated.status, updated.created_by_key, updated.created_at, updated.started_at, updated.expires_at, updated.last_heartbeat, updated.keep_alive_ms, updated.connect_metadata, updated.pool
+SELECT updated.id, updated.worker_id, updated.browser, updated.playwright_version, updated.worker_address, updated.mode, updated.status, updated.created_by_key, updated.created_at, updated.started_at, updated.expires_at, updated.last_heartbeat, updated.keep_alive_ms, updated.connect_metadata, updated.pool, updated.terminating_at
 FROM updated
 CROSS JOIN notified
 `
@@ -45,6 +45,7 @@ type CompleteSessionRow struct {
 	KeepAliveMs       pgtype.Int4
 	ConnectMetadata   []byte
 	Pool              string
+	TerminatingAt     *time.Time
 }
 
 func (q *Queries) CompleteSession(ctx context.Context, id uuid.UUID) (CompleteSessionRow, error) {
@@ -66,6 +67,7 @@ func (q *Queries) CompleteSession(ctx context.Context, id uuid.UUID) (CompleteSe
 		&i.KeepAliveMs,
 		&i.ConnectMetadata,
 		&i.Pool,
+		&i.TerminatingAt,
 	)
 	return i, err
 }
@@ -130,15 +132,18 @@ func (q *Queries) ExpireDeadSessions(ctx context.Context, sessionTtlMicroseconds
 const failSession = `-- name: FailSession :one
 WITH updated AS (
     UPDATE sessions
-    SET status = 'failed'
+    SET status = CASE
+            WHEN terminating_at IS NULL THEN 'failed'::session_status
+            ELSE 'completed'::session_status
+        END
     WHERE id = $1
       AND status IN ('pending', 'running')
-    RETURNING sessions.id, sessions.worker_id, sessions.browser, sessions.playwright_version, sessions.worker_address, sessions.mode, sessions.status, sessions.created_by_key, sessions.created_at, sessions.started_at, sessions.expires_at, sessions.last_heartbeat, sessions.keep_alive_ms, sessions.connect_metadata, sessions.pool
+    RETURNING sessions.id, sessions.worker_id, sessions.browser, sessions.playwright_version, sessions.worker_address, sessions.mode, sessions.status, sessions.created_by_key, sessions.created_at, sessions.started_at, sessions.expires_at, sessions.last_heartbeat, sessions.keep_alive_ms, sessions.connect_metadata, sessions.pool, sessions.terminating_at
 ), notified AS (
     SELECT pg_notify('capacity_changed', '')
     FROM updated
 )
-SELECT updated.id, updated.worker_id, updated.browser, updated.playwright_version, updated.worker_address, updated.mode, updated.status, updated.created_by_key, updated.created_at, updated.started_at, updated.expires_at, updated.last_heartbeat, updated.keep_alive_ms, updated.connect_metadata, updated.pool
+SELECT updated.id, updated.worker_id, updated.browser, updated.playwright_version, updated.worker_address, updated.mode, updated.status, updated.created_by_key, updated.created_at, updated.started_at, updated.expires_at, updated.last_heartbeat, updated.keep_alive_ms, updated.connect_metadata, updated.pool, updated.terminating_at
 FROM updated
 CROSS JOIN notified
 `
@@ -159,6 +164,7 @@ type FailSessionRow struct {
 	KeepAliveMs       pgtype.Int4
 	ConnectMetadata   []byte
 	Pool              string
+	TerminatingAt     *time.Time
 }
 
 func (q *Queries) FailSession(ctx context.Context, id uuid.UUID) (FailSessionRow, error) {
@@ -180,6 +186,7 @@ func (q *Queries) FailSession(ctx context.Context, id uuid.UUID) (FailSessionRow
 		&i.KeepAliveMs,
 		&i.ConnectMetadata,
 		&i.Pool,
+		&i.TerminatingAt,
 	)
 	return i, err
 }
@@ -228,7 +235,7 @@ func (q *Queries) FailUnreportedWorkerSessions(ctx context.Context, arg FailUnre
 }
 
 const getSession = `-- name: GetSession :one
-SELECT id, worker_id, browser, playwright_version, worker_address, mode, status, created_by_key, created_at, started_at, expires_at, last_heartbeat, keep_alive_ms, connect_metadata, pool
+SELECT id, worker_id, browser, playwright_version, worker_address, mode, status, created_by_key, created_at, started_at, expires_at, last_heartbeat, keep_alive_ms, connect_metadata, pool, terminating_at
 FROM sessions
 WHERE id = $1
 `
@@ -252,6 +259,7 @@ func (q *Queries) GetSession(ctx context.Context, id uuid.UUID) (Session, error)
 		&i.KeepAliveMs,
 		&i.ConnectMetadata,
 		&i.Pool,
+		&i.TerminatingAt,
 	)
 	return i, err
 }
@@ -284,7 +292,7 @@ INSERT INTO sessions (
     now(),
     COALESCE($9::jsonb, '{}'::jsonb)
 )
-RETURNING id, worker_id, browser, playwright_version, worker_address, mode, status, created_by_key, created_at, started_at, expires_at, last_heartbeat, keep_alive_ms, connect_metadata, pool
+RETURNING id, worker_id, browser, playwright_version, worker_address, mode, status, created_by_key, created_at, started_at, expires_at, last_heartbeat, keep_alive_ms, connect_metadata, pool, terminating_at
 `
 
 type InsertClaimedSessionParams struct {
@@ -328,12 +336,13 @@ func (q *Queries) InsertClaimedSession(ctx context.Context, arg InsertClaimedSes
 		&i.KeepAliveMs,
 		&i.ConnectMetadata,
 		&i.Pool,
+		&i.TerminatingAt,
 	)
 	return i, err
 }
 
 const listSessionsByWorker = `-- name: ListSessionsByWorker :many
-SELECT id, worker_id, browser, playwright_version, worker_address, mode, status, created_by_key, created_at, started_at, expires_at, last_heartbeat, keep_alive_ms, connect_metadata, pool
+SELECT id, worker_id, browser, playwright_version, worker_address, mode, status, created_by_key, created_at, started_at, expires_at, last_heartbeat, keep_alive_ms, connect_metadata, pool, terminating_at
 FROM sessions
 WHERE worker_id = $1
 ORDER BY created_at, id
@@ -371,6 +380,7 @@ func (q *Queries) ListSessionsByWorker(ctx context.Context, arg ListSessionsByWo
 			&i.KeepAliveMs,
 			&i.ConnectMetadata,
 			&i.Pool,
+			&i.TerminatingAt,
 		); err != nil {
 			return nil, err
 		}
@@ -418,6 +428,37 @@ func (q *Queries) ListStaleWorkerSessionIDs(ctx context.Context, arg ListStaleWo
 	return items, nil
 }
 
+const lockSession = `-- name: LockSession :one
+SELECT id, worker_id, browser, playwright_version, worker_address, mode, status, created_by_key, created_at, started_at, expires_at, last_heartbeat, keep_alive_ms, connect_metadata, pool, terminating_at
+FROM sessions
+WHERE id = $1
+FOR UPDATE
+`
+
+func (q *Queries) LockSession(ctx context.Context, id uuid.UUID) (Session, error) {
+	row := q.db.QueryRow(ctx, lockSession, id)
+	var i Session
+	err := row.Scan(
+		&i.ID,
+		&i.WorkerID,
+		&i.Browser,
+		&i.PlaywrightVersion,
+		&i.WorkerAddress,
+		&i.Mode,
+		&i.Status,
+		&i.CreatedByKey,
+		&i.CreatedAt,
+		&i.StartedAt,
+		&i.ExpiresAt,
+		&i.LastHeartbeat,
+		&i.KeepAliveMs,
+		&i.ConnectMetadata,
+		&i.Pool,
+		&i.TerminatingAt,
+	)
+	return i, err
+}
+
 const reassignRunningSession = `-- name: ReassignRunningSession :one
 UPDATE sessions
 SET worker_id = $1,
@@ -425,7 +466,8 @@ SET worker_id = $1,
     worker_address = $3
 WHERE id = $4
   AND status = 'running'
-RETURNING id, worker_id, browser, playwright_version, worker_address, mode, status, created_by_key, created_at, started_at, expires_at, last_heartbeat, keep_alive_ms, connect_metadata, pool
+  AND terminating_at IS NULL
+RETURNING id, worker_id, browser, playwright_version, worker_address, mode, status, created_by_key, created_at, started_at, expires_at, last_heartbeat, keep_alive_ms, connect_metadata, pool, terminating_at
 `
 
 type ReassignRunningSessionParams struct {
@@ -461,6 +503,7 @@ func (q *Queries) ReassignRunningSession(ctx context.Context, arg ReassignRunnin
 		&i.KeepAliveMs,
 		&i.ConnectMetadata,
 		&i.Pool,
+		&i.TerminatingAt,
 	)
 	return i, err
 }
@@ -470,7 +513,8 @@ UPDATE sessions
 SET last_heartbeat = now()
 WHERE id = $1
   AND status = 'running'
-RETURNING id, worker_id, browser, playwright_version, worker_address, mode, status, created_by_key, created_at, started_at, expires_at, last_heartbeat, keep_alive_ms, connect_metadata, pool
+  AND terminating_at IS NULL
+RETURNING id, worker_id, browser, playwright_version, worker_address, mode, status, created_by_key, created_at, started_at, expires_at, last_heartbeat, keep_alive_ms, connect_metadata, pool, terminating_at
 `
 
 func (q *Queries) RenewSessionHeartbeat(ctx context.Context, id uuid.UUID) (Session, error) {
@@ -492,6 +536,7 @@ func (q *Queries) RenewSessionHeartbeat(ctx context.Context, id uuid.UUID) (Sess
 		&i.KeepAliveMs,
 		&i.ConnectMetadata,
 		&i.Pool,
+		&i.TerminatingAt,
 	)
 	return i, err
 }
@@ -504,7 +549,7 @@ SET status = 'running',
     expires_at = NULL
 WHERE id = $1
   AND status = 'pending'
-RETURNING id, worker_id, browser, playwright_version, worker_address, mode, status, created_by_key, created_at, started_at, expires_at, last_heartbeat, keep_alive_ms, connect_metadata, pool
+RETURNING id, worker_id, browser, playwright_version, worker_address, mode, status, created_by_key, created_at, started_at, expires_at, last_heartbeat, keep_alive_ms, connect_metadata, pool, terminating_at
 `
 
 // StartSession is intentionally unused until the PR 4 relay attaches sessions.
@@ -527,6 +572,7 @@ func (q *Queries) StartSession(ctx context.Context, id uuid.UUID) (Session, erro
 		&i.KeepAliveMs,
 		&i.ConnectMetadata,
 		&i.Pool,
+		&i.TerminatingAt,
 	)
 	return i, err
 }
@@ -534,17 +580,28 @@ func (q *Queries) StartSession(ctx context.Context, id uuid.UUID) (Session, erro
 const terminateSession = `-- name: TerminateSession :one
 WITH updated AS (
     UPDATE sessions
-    SET status = 'completed'
+    SET status = CASE
+            WHEN status = 'pending' THEN 'completed'
+            ELSE status
+        END,
+        terminating_at = CASE
+            WHEN status = 'running' THEN now()
+            ELSE terminating_at
+        END
     WHERE id = $1
-      AND status IN ('pending', 'running')
-    RETURNING sessions.id, sessions.worker_id, sessions.browser, sessions.playwright_version, sessions.worker_address, sessions.mode, sessions.status, sessions.created_by_key, sessions.created_at, sessions.started_at, sessions.expires_at, sessions.last_heartbeat, sessions.keep_alive_ms, sessions.connect_metadata, sessions.pool
-), notified AS (
+      AND (
+          status = 'pending'
+          OR (status = 'running' AND terminating_at IS NULL)
+      )
+    RETURNING sessions.id, sessions.worker_id, sessions.browser, sessions.playwright_version, sessions.worker_address, sessions.mode, sessions.status, sessions.created_by_key, sessions.created_at, sessions.started_at, sessions.expires_at, sessions.last_heartbeat, sessions.keep_alive_ms, sessions.connect_metadata, sessions.pool, sessions.terminating_at
+), notified AS MATERIALIZED (
     SELECT pg_notify('capacity_changed', '')
     FROM updated
+    WHERE status = 'completed'
 )
-SELECT updated.id, updated.worker_id, updated.browser, updated.playwright_version, updated.worker_address, updated.mode, updated.status, updated.created_by_key, updated.created_at, updated.started_at, updated.expires_at, updated.last_heartbeat, updated.keep_alive_ms, updated.connect_metadata, updated.pool
+SELECT updated.id, updated.worker_id, updated.browser, updated.playwright_version, updated.worker_address, updated.mode, updated.status, updated.created_by_key, updated.created_at, updated.started_at, updated.expires_at, updated.last_heartbeat, updated.keep_alive_ms, updated.connect_metadata, updated.pool, updated.terminating_at
 FROM updated
-CROSS JOIN notified
+LEFT JOIN notified ON true
 `
 
 type TerminateSessionRow struct {
@@ -563,6 +620,7 @@ type TerminateSessionRow struct {
 	KeepAliveMs       pgtype.Int4
 	ConnectMetadata   []byte
 	Pool              string
+	TerminatingAt     *time.Time
 }
 
 func (q *Queries) TerminateSession(ctx context.Context, id uuid.UUID) (TerminateSessionRow, error) {
@@ -584,6 +642,7 @@ func (q *Queries) TerminateSession(ctx context.Context, id uuid.UUID) (Terminate
 		&i.KeepAliveMs,
 		&i.ConnectMetadata,
 		&i.Pool,
+		&i.TerminatingAt,
 	)
 	return i, err
 }

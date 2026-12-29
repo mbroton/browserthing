@@ -55,6 +55,10 @@ docker compose ps
 The server applies database migrations when it starts. Check server and worker
 logs, then run a client connection using a compatible Playwright version.
 
+Do not run old and new server replicas together across this upgrade. An old
+replica does not close a running session that a new replica deletes, and the
+session keeps its worker slot until the old replica drains or restarts.
+
 ## Worker pools
 
 The migration puts existing workers and sessions in the pool named `default`.

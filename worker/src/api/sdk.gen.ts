@@ -101,7 +101,7 @@ export const createSession = <ThrowOnError extends boolean = false>(options: Opt
 /**
  * Terminate a session
  *
- * The relay closes within one session heartbeat interval.
+ * Completes a pending session immediately. For a running session, the relay closes within one session heartbeat interval and releases its worker slot after closing.
  */
 export const deleteSession = <ThrowOnError extends boolean = false>(options: Options<DeleteSessionData, ThrowOnError>) => (options.client ?? client).delete<DeleteSessionResponses, DeleteSessionErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }],

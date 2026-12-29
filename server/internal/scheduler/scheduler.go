@@ -495,7 +495,7 @@ func (s *Scheduler) reassignOnce(
 	if err != nil {
 		return data.Session{}, nil, fmt.Errorf("loading session for reassignment: %w", err)
 	}
-	if session.Status != data.SessionStatusRunning {
+	if session.Status != data.SessionStatusRunning || session.TerminatingAt != nil {
 		return data.Session{}, nil, pgx.ErrNoRows
 	}
 	versionPrefix, ok := relay.VersionPrefix(session.PlaywrightVersion)

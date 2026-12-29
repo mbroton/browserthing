@@ -407,6 +407,34 @@ func TestScheduler_Reassign(t *testing.T) {
 			t.Fatalf("stored session = %+v, want unchanged running session on %s", stored, failedWorkerID)
 		}
 	})
+
+	t.Run("terminating session refuses reassignment", func(t *testing.T) {
+		truncate(t, pool)
+		failedWorkerID := insertWorker(t, pool, queries, workerSpec{lifetimeSessions: 20})
+		insertWorker(t, pool, queries, workerSpec{playwrightVersion: "1.62.2"})
+		sessionScheduler := newTestScheduler(pool, 0, 100)
+		claimed, err := sessionScheduler.Claim(t.Context(), ClaimRequest{Browser: "chromium"})
+		if err != nil {
+			t.Fatalf("Claim() returned an error: %v", err)
+		}
+		if _, err := queries.StartSession(t.Context(), claimed.ID); err != nil {
+			t.Fatalf("StartSession() returned an error: %v", err)
+		}
+		if _, err := queries.TerminateSession(t.Context(), claimed.ID); err != nil {
+			t.Fatalf("TerminateSession() returned an error: %v", err)
+		}
+		_, err = sessionScheduler.Reassign(t.Context(), claimed.ID, []uuid.UUID{failedWorkerID})
+		if !errors.Is(err, pgx.ErrNoRows) {
+			t.Fatalf("Reassign() on terminating session error = %v, want %v", err, pgx.ErrNoRows)
+		}
+		stored, err := queries.GetSession(t.Context(), claimed.ID)
+		if err != nil {
+			t.Fatalf("GetSession() returned an error: %v", err)
+		}
+		if stored.WorkerID != failedWorkerID || stored.Status != data.SessionStatusRunning || stored.TerminatingAt == nil {
+			t.Fatalf("stored session = %+v, want unchanged terminating session on %s", stored, failedWorkerID)
+		}
+	})
 }
 
 func TestScheduler_Queue(t *testing.T) {

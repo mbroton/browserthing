@@ -99,6 +99,7 @@ func New(
 	if settings.relayManager != nil {
 		registerRelayRoutes(
 			mux,
+			pool,
 			queries,
 			authenticator,
 			settings.scheduler,
@@ -258,7 +259,7 @@ func registerPublicRoutes(
 		Method:        http.MethodDelete,
 		Path:          "/sessions/{id}",
 		Summary:       "Terminate a session",
-		Description:   "The relay closes within one session heartbeat interval.",
+		Description:   "Completes a pending session immediately. For a running session, the relay closes within one session heartbeat interval and releases its worker slot after closing.",
 		Tags:          []string{"Sessions"},
 		DefaultStatus: http.StatusNoContent,
 		Errors: []int{

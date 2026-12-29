@@ -170,6 +170,7 @@ type Session struct {
 	KeepAliveMs       pgtype.Int4
 	ConnectMetadata   []byte
 	Pool              string
+	TerminatingAt     *time.Time
 }
 
 type Worker struct {

@@ -771,7 +771,7 @@ paths:
         - Sessions
   /v1/sessions/{id}:
     delete:
-      description: The relay closes within one session heartbeat interval.
+      description: Completes a pending session immediately. For a running session, the relay closes within one session heartbeat interval and releases its worker slot after closing.
       operationId: delete-session
       parameters:
         - description: Session ID
