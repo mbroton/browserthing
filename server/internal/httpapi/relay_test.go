@@ -730,8 +730,6 @@ func TestRelay_VersionRoutingAndDialFailure(t *testing.T) {
 		options   string
 		wantDials int32
 	}{
-		{400, "invalid WebSocket handshake", "reject", 1},
-		{409, "session already has an attached client", "reject", 1},
 		{428, "incompatible Playwright version", "reject", 1},
 		{431, "WebSocket request headers too large", "reject", 1},
 		{431, "WebSocket request headers too large", strings.Repeat("x", 512000), 0},
@@ -795,12 +793,14 @@ func TestRelay_VersionRoutingAndDialFailure(t *testing.T) {
 		})
 	}
 
-	t.Run("dial failure retries on a compatible worker", func(t *testing.T) {
+	testWorkerFailure := func(t *testing.T, status int, wantDials int32) {
 		truncateTables(t, pool)
 		var failedDials atomic.Int32
 		failedServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-			failedDials.Add(1)
-			http.Error(w, "not a WebSocket worker", http.StatusServiceUnavailable)
+			if failedDials.Add(1) == 1 && status == http.StatusConflict {
+				panic(http.ErrAbortHandler)
+			}
+			http.Error(w, http.StatusText(status), status)
 		}))
 		t.Cleanup(failedServer.Close)
 		failedWorkerID := insertRelayWorker(
@@ -876,16 +876,25 @@ func TestRelay_VersionRoutingAndDialFailure(t *testing.T) {
 		if replacementWorker.LifetimeSessions != 1 {
 			t.Fatalf("replacement lifetime sessions = %d, want 1", replacementWorker.LifetimeSessions)
 		}
-		if failedDials.Load() != 1 || replacement.upgrades.Load() != 1 || incompatible.upgrades.Load() != 0 {
+		if failedDials.Load() != wantDials || replacement.upgrades.Load() != 1 || incompatible.upgrades.Load() != 0 {
 			t.Fatalf(
-				"dial attempts = failed:%d replacement:%d incompatible:%d, want 1/1/0",
+				"dial attempts = failed:%d replacement:%d incompatible:%d, want %d/1/0",
 				failedDials.Load(),
 				replacement.upgrades.Load(),
 				incompatible.upgrades.Load(),
+				wantDials,
 			)
 		}
 		closeWebSocket(t, client, websocket.CloseNormalClosure, "done")
 		_ = receiveClose(t, replacement, session.ID)
+	}
+
+	t.Run("dial failure retries on a compatible worker", func(t *testing.T) {
+		testWorkerFailure(t, http.StatusServiceUnavailable, 1)
+	})
+
+	t.Run("worker conflict after a lost handshake moves the session", func(t *testing.T) {
+		testWorkerFailure(t, http.StatusConflict, 2)
 	})
 
 	t.Run("dial failure with no replacement returns bad gateway", func(t *testing.T) {

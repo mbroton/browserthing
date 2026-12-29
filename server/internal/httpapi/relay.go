@@ -357,10 +357,6 @@ func (h *relayHandler) dialWorker(
 	if response != nil && errors.Is(err, websocket.ErrBadHandshake) {
 		status := response.StatusCode
 		switch status {
-		case http.StatusBadRequest:
-			return nil, &handshakeRejection{status, "invalid WebSocket handshake"}
-		case http.StatusConflict:
-			return nil, &handshakeRejection{status, "session already has an attached client"}
 		case http.StatusPreconditionRequired:
 			return nil, &handshakeRejection{status, "incompatible Playwright version"}
 		case http.StatusRequestHeaderFieldsTooLarge:

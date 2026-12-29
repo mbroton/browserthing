@@ -33,7 +33,7 @@ REST requests and failed WebSocket connections can return these statuses:
 
 | Status | Cause | Next action |
 | --- | --- | --- |
-| `400` | The browser type, pool name, or WebSocket handshake is invalid. | Read the error message. Check the connection URL and upgrade headers. |
+| `400` | A WebSocket connection has an unknown `browser` or an invalid `pool` name. | Read the error message. Check the connection URL. |
 | `401` | The API key is missing, invalid, or revoked. | Give clients and workers a valid key. |
 | `409` | A session already has a client, or the attaching client's Playwright version does not match. | Read the error message. Use a new session or a matching client version. |
 | `410` | The session is completed, failed, or expired. | Create a new session. A closed session cannot be resumed. |
@@ -44,12 +44,13 @@ REST requests and failed WebSocket connections can return these statuses:
 | `502` | The relay could not connect to a usable worker. | Check worker connectivity, browser health, and the server logs. |
 | `503` | A queued request timed out, the server is shutting down, or the authentication service is unavailable. | Read the error body. Check worker availability, browser/version matches, database access, and server logs. Admission errors include `Retry-After: 1`. |
 
-If the relay or worker rejects a handshake with `400`, `409`, `428`, or `431`
-after session allocation, the relay fails that session. It keeps the worker
-available and does not try another worker. The server logs the rejection
-code as `handshake_status`.
+If the worker returns `428` or `431`, or the forwarded headers exceed the
+relay's size limit, the relay fails that session. It keeps the worker available
+and does not try another worker. The server logs the rejection code as
+`handshake_status`.
 
-Read a REST error body with `curl -sS -i`. The `-f` option hides the response body.
+The `409` and `410` statuses apply when attaching to `/sessions/{id}`. Read a
+REST error body with `curl -sS -i`; `curl -f` hides the response body.
 
 ## Requests return 401
 
