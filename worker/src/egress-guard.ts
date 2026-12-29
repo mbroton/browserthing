@@ -173,6 +173,10 @@ export async function startEgressGuard(options: EgressGuardOptions = {}): Promis
         upstream.once('connect', () => {
             upstream.removeAllListeners('error');
             client.write(replyPacket(reply.succeeded));
+            if (client.destroyed) {
+                upstream.destroy();
+                return;
+            }
             if (rest.length > 0) {
                 upstream.write(rest);
             }
