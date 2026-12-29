@@ -151,6 +151,25 @@ test('relays data, including data sent with the request', async t => {
     assert.equal(await result.readText(4), 'late');
 });
 
+test('closes the upstream connection if the client resets during connect', { timeout: 5000 }, async t => {
+    const closed = Promise.withResolvers<void>();
+    const target = await startEchoServer(t, closed.resolve);
+    const guard = await startGuard(t, {
+        isBlocked: () => false,
+        lookup: fixedLookup({ 'target.test': [{ address: '127.0.0.1', family: 4 }] }, () => client.resetAndDestroy()),
+    });
+    const client = connect(guard.port, '127.0.0.1');
+    t.after(() => client.destroy());
+    client.write(Buffer.from([0x05, 0x01, 0x00]));
+    assert.deepEqual(Array.from(await readBytes(client, 2)), [0x05, 0x00]);
+    client.write(domainTarget('target.test', target.port));
+
+    await closed.promise;
+
+    const next = await socksConnect(guard.port, ipv4Target('127.0.0.1', target.port), 'ping');
+    assert.equal(await next.readText(4), 'ping');
+});
+
 test('refuses BIND and UDP ASSOCIATE', async t => {
     const guard = await startGuard(t, { isBlocked: () => false });
 
@@ -190,11 +209,15 @@ async function startGuard(t: test.TestContext, options?: GuardOptions): Promise<
     return guard;
 }
 
-function fixedLookup(records: Record<string, LookupAddress[]>): NonNullable<NonNullable<GuardOptions>['lookup']> {
+function fixedLookup(
+    records: Record<string, LookupAddress[]>,
+    afterLookup?: () => void,
+): NonNullable<NonNullable<GuardOptions>['lookup']> {
     return ((hostname: string, _options: unknown, callback: (error: Error | null, addresses: LookupAddress[]) => void) => {
         const addresses = records[hostname];
         if (addresses) {
             callback(null, addresses);
+            afterLookup?.();
         } else {
             callback(Object.assign(new Error(`not found: ${hostname}`), { code: 'ENOTFOUND' }), []);
         }
@@ -206,12 +229,15 @@ interface EchoServer {
     connections: number;
 }
 
-async function startEchoServer(t: test.TestContext): Promise<EchoServer> {
+async function startEchoServer(t: test.TestContext, onClose?: () => void): Promise<EchoServer> {
     const sockets = new Set<Socket>();
     const state: EchoServer = { port: 0, connections: 0 };
     const server: Server = createServer(socket => {
         state.connections += 1;
         sockets.add(socket);
+        if (onClose) {
+            socket.once('close', onClose);
+        }
         socket.on('error', () => undefined);
         socket.pipe(socket);
     });
