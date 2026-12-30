@@ -1,11 +1,5 @@
 # Benchmarks
 
-For the [Blood Browser experiment](https://mbroton.github.io/browserthing/docs/blood-browser/),
-see the [workloads, raw results and reproduction steps](blood/README.md).
-Blood has no security sandbox. Use a disposable machine without secrets.
-
-## Standard benchmarks
-
 Reproducible benchmarks for the grid:
 
 1. **Time-to-first-page** (`time-to-first-page.js`) — time from requesting a

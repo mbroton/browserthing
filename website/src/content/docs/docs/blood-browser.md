@@ -54,7 +54,7 @@ The two workers normally use different container images. To see how much that ma
 
 Two Chromium sessions timed out waiting for the Scaling guide's search box, one at each batch size. We kept both failures in the logs and left that page out of this second comparison.
 
-Hardware details, container CPU and memory totals, our extra replay, and raw logs live in the [benchmark README](https://github.com/mbroton/browserthing/tree/1add7a74a5dc00615b8a1aa10a8f0632c8e83db2/scripts/bench/blood).
+We saved the [benchmark code, raw results and reproduction steps](https://github.com/mbroton/browserthing/tree/1add7a74a5dc00615b8a1aa10a8f0632c8e83db2/scripts/bench/blood) at the revision used for analysis.
 
 ## Four public demo pages
 
@@ -64,7 +64,13 @@ Could the mixed results just be network delays? Each browser visited each page o
 
 Total times also hide what happened inside a visit. In the first round on Quotes with JavaScript, Blood finished 46.9 ms ahead overall, yet it had opened the blank page 65.7 ms sooner before public navigation began. Chromium then loaded the page and checked the ten author names 20 ms faster. On the second visit, Chromium had the head start and finished first.
 
-On Books, Blood again opened the blank page sooner, then navigation and checks took 287 ms and 511 ms longer across the two rounds. Blood saw two font responses to Chromium's one, though that difference does not prove why it was slower.
+On Books, Blood opened the blank page sooner both times. Loading the catalog and checking the books then took Blood 287 ms longer on the first visit and 511 ms longer on the second.
+
+One clue came from the star ratings. The site offers the same icon font in several formats. On follow-up visits, Chromium went straight to the WOFF file. Blood downloaded the older EOT file first, then requested the same WOFF file as Chromium. The extra request took about 120 ms.
+
+There was a bigger difference earlier. On both follow-up visits, Blood started its first font request about 490 ms later than Chromium did, measured from the start of navigation. We could see when the delay occurred, but the logs could not tell us why.
+
+If you control the page, check the order of the sources in your CSS `@font-face` rule. On a local test page, putting WOFF first removed the extra request in Blood. Chromium still made one request.
 
 All 16 visits passed our application checks, including keeping a completed item across a reload on the to-do page. Only 4 visits had zero resource errors, all on React TodoMVC. Our restricted network blocked Google Fonts on both Quotes pages. On Books, both browsers blocked a script served over insecure HTTP. Both still found 20 books and read the correct title and price for the first one.
 

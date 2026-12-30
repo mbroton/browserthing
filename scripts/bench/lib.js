@@ -91,7 +91,6 @@ export async function waitForWorkers(wsEndpoint, expectedWorkers, requiredSlots,
   // An authenticated grid is benched by putting ?token=... in --endpoint;
   // connect() sends it as-is and the capacity poll turns it into a bearer.
   const token = url.searchParams.get('token');
-  const pool = url.searchParams.get('pool') || 'default';
   url.search = '';
   const headers = token ? { Authorization: `Bearer ${token}` } : {};
 
@@ -109,8 +108,7 @@ export async function waitForWorkers(wsEndpoint, expectedWorkers, requiredSlots,
       }
       if (response.ok) {
         lastCapacity = await response.json();
-        entry = lastCapacity.browsers.find((candidate) =>
-          candidate.browser === browser && (candidate.pool ?? 'default') === pool);
+        entry = lastCapacity.browsers.find((candidate) => candidate.browser === browser);
         if (entry && entry.workers === expectedWorkers && entry.active_sessions === 0) {
           break;
         }
@@ -123,7 +121,7 @@ export async function waitForWorkers(wsEndpoint, expectedWorkers, requiredSlots,
     }
     if (Date.now() > deadline) {
       throw new Error(
-        `Timed out waiting for exactly ${expectedWorkers} idle ${browser} workers in pool ${pool}` +
+        `Timed out waiting for exactly ${expectedWorkers} idle ${browser} workers` +
           (lastCapacity ? ` (last capacity: ${JSON.stringify(lastCapacity.browsers)})` : '')
       );
     }
@@ -131,7 +129,7 @@ export async function waitForWorkers(wsEndpoint, expectedWorkers, requiredSlots,
   }
   if (entry.available_slots < requiredSlots) {
     throw new Error(
-      `${browser} workers in pool ${pool} have ${entry.available_slots} slots but the run needs ${requiredSlots}; ` +
+      `${browser} workers have ${entry.available_slots} slots but the run needs ${requiredSlots}; ` +
         'lower --concurrency or add workers so the result measures service rate, not queueing'
     );
   }
