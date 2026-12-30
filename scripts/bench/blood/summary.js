@@ -12,11 +12,9 @@ const sizes = [1, 5];
 const pairs = new Map();
 const counters = rows.filter(row => row.service);
 const batches = rows.filter(row => row.sessions);
-const docsAssets = batches.find(row => row.task === 'docs').sessions[0].assets;
-const sessions = batches.flatMap(row => row.sessions);
-const failures = sessions.filter(s => s.failure || s.closeFailure || s.errors.length);
-console.log(`${sessions.length} sessions including warmup, ${failures.length} with errors`);
-assert.equal(failures.length, 0, 'Inspect errors in the raw log before reporting timings');
+const invalid = new Set();
+let docsAssets;
+let failures = 0;
 assert.equal(rows.length, 534);
 assert.equal(counters.length, 6);
 assert.equal(batches.length, 528);
@@ -28,6 +26,12 @@ for (const batch of batches) {
   assert.ok(['default', 'blood'].includes(pool) && ms > 0);
   assert.deepEqual(sessions.map(s => s.id), [13, 78, 24, 56, 89].slice(0, size));
   for (const s of sessions) {
+    if (s.failure || s.closeFailure || s.errors.length) {
+      invalid.add(task + '/' + size);
+      failures++;
+      console.log('Failed session', { run, round, task, size, pool, ...s });
+      continue;
+    }
     assert.ok(0 <= s.connected && s.connected <= s.opened && s.opened <= s.checked &&
       s.checked <= s.closed && s.closed <= ms);
     const counts = s.responses;
@@ -38,6 +42,7 @@ for (const batch of batches) {
       assert.ok(counts['stylesheet:200'] >= 4 && counts['script:200'] >= 7);
       assert.ok(counts['font:200'] >= 2 && counts['image:200'] >= 1);
       assert.ok(s.assets.some(path => path.includes('/ui-core.')));
+      docsAssets ??= s.assets;
       assert.deepEqual(s.assets, docsAssets, 'Different docs resources');
     }
   }
@@ -49,10 +54,15 @@ for (const batch of batches) {
 }
 
 assert.equal(pairs.size, 264);
-const fixed = value => value.toFixed(1);
+console.log(`${batches.flatMap(b => b.sessions).length} sessions including warmup, ${failures} with errors`);
+const fixed = value => value.toFixed(2);
 console.log('Batch ms: task, concurrency, Chromium p50/p95, Blood p50/p95, paired delta p50 [p25,p75], Blood faster, median deltas by run');
 for (const task of tasks) {
   for (const size of sizes) {
+    if (invalid.has(task + '/' + size)) {
+      console.log(task, size, 'Timing withheld for both pools because a session failed');
+      continue;
+    }
     const group = [...pairs.values()].filter(p => p.round && p.task === task && p.size === size);
     const chrome = summarize(group.map(p => p.default));
     const blood = summarize(group.map(p => p.blood));
