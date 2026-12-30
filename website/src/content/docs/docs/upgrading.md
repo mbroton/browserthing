@@ -22,6 +22,18 @@ Upgrade both components to handle WebSocket handshake rejections correctly.
 Older workers report browser version and header rejections as `502`. Older
 servers can mark a healthy worker as stalled after a rejected request.
 
+## Check an external PostgreSQL database
+
+The supplied Compose file uses PostgreSQL 18. If you manage your own
+database, check its version before upgrading. The [pgx database
+driver](https://github.com/jackc/pgx/blob/v5.14.0/CHANGELOG.md) no longer
+supports PostgreSQL 14.
+
+If you use `sslmode=verify-ca` without a root certificate file, check that
+the host name in `DATABASE_URL` matches the database server certificate.
+The [driver checks the host name](https://github.com/jackc/pgx/security/advisories/GHSA-w722-7wvf-5whx)
+in this configuration and rejects a mismatch.
+
 ## Rolling server upgrades
 
 When upgrading from v0.10.2 or earlier, you can update server replicas one at

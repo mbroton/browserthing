@@ -7,6 +7,9 @@ and receive results while workers run the browsers.
 The server uses these environment variables:
 
 - `DATABASE_URL` is required. It is the PostgreSQL connection string.
+  The supplied Compose file uses PostgreSQL 18. For an external database,
+  [check the PostgreSQL version and TLS settings](../website/src/content/docs/docs/upgrading.md#check-an-external-postgresql-database)
+  before upgrading.
   Budget `pool_max_conns + 1` PostgreSQL backends per replica for the hijacked
   capacity-listener connection.
 - `LISTEN_ADDR` is optional. Its default value is `:8080`.
