@@ -7,6 +7,10 @@ Run the same Playwright script with Blood Browser and Chromium on one
 machine. BrowserThing keeps both browsers running. Add `?pool=blood` to
 the connection URL to select Blood. Leave it off to use Chromium.
 
+You can use any language that Playwright supports, including JavaScript,
+TypeScript, Python, Java and C#. If you already have a Playwright
+script, you can skip the JavaScript example in step 3.
+
 :::caution[Experimental. Use only pages you control.]
 Blood has [no security sandbox or independent security audit](https://github.com/context-dot-dev/blood-browser/blob/v0.1.13/SECURITY.md).
 Use a disposable machine without secrets. Only run trusted scripts and
@@ -16,8 +20,8 @@ server and [services on the Docker host](https://docs.docker.com/engine/network/
 
 ## 1. Start the two workers
 
-You need Linux x86-64 with AVX2, Git, curl, Docker with Compose, Node.js 20 or
-later and npm. Use a machine with port 8080 free. If you already run
+You need Linux x86-64 with AVX2, Git, curl and Docker with Compose.
+Use a machine with port 8080 free. If you already run
 BrowserThing, leave that deployment alone and use a separate test machine.
 
 ```sh
@@ -46,11 +50,10 @@ show a worker in the `blood` pool and one in the `default` pool.
 Both report `chromium` because both use Playwright’s Chromium connection
 protocol. If a pool is missing, wait a few seconds and check again.
 
-## 3. Run a Playwright script
+## 3. Run the JavaScript example
 
-From the repository root, install the matching Playwright client. The
-local example uses the repository’s benchmark dependencies so you do
-not need to choose a client version or install a browser on the host.
+Only this example requires Node.js 20 or later and npm. From the
+repository root, install the matching Playwright client.
 
 ```sh
 npm ci --prefix scripts/bench
@@ -86,13 +89,13 @@ and run the script again to check the same result with Chromium.
 
 ## 4. Try your own task
 
-If your script starts a browser with `chromium.launch()`, replace that
-call with the `chromium.connect()` call above. If you already connect to
-BrowserThing, change the URL. The client and worker must use the same
-Playwright major and minor versions.
+Use [Playwright’s Chromium client](/browserthing/docs/connect/) in your
+language to connect to `ws://127.0.0.1:8080/?pool=blood`. If you already
+connect to BrowserThing, change the URL.
+The client and worker must use the same Playwright major and minor versions.
 
-To try a local page, save it as `page.html` in the directory where you run
-Node.js. Include any styles and scripts in the HTML. Replace the example’s
+To try a local page with the JavaScript example, save it as `page.html`
+where you run Node.js. Include any styles and scripts in the HTML. Replace the example’s
 `page.setContent()` line with these two lines and update the checks to
 match your page.
 
