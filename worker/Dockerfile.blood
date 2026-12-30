@@ -9,6 +9,7 @@ FROM node:24-bookworm-slim
 WORKDIR /browser_server
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev
+COPY --from=download /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY --from=download /blood-browser /usr/local/bin/blood-browser
 COPY tsconfig.json ./
 COPY src/ ./src/
