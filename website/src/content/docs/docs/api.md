@@ -158,8 +158,8 @@ curl -fsS -X DELETE -H "Authorization: Bearer $BROWSERTHING_API_KEY" http://loca
 For a `pending` session, `DELETE` marks the session `completed` and frees its
 worker slot immediately. For a `running` session, the relay notices deletion on
 its next heartbeat, closes both WebSocket peers with code `1001`, and then marks
-the session `completed` and frees its worker slot. The normal delay is at most
-one `SESSION_HEARTBEAT_INTERVAL` (10 seconds by default).
+the session `completed` and frees its worker slot. The relay checks for deletion
+every `SESSION_HEARTBEAT_INTERVAL` (10 seconds by default).
 
 During a [rolling upgrade](/browserthing/docs/upgrading/#rolling-server-upgrades),
 an older server can still free a slot before the connection closes.

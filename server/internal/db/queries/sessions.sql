@@ -4,7 +4,7 @@ FROM sessions
 WHERE id = $1;
 
 -- name: LockSession :one
-SELECT *
+SELECT status, termination_requested
 FROM sessions
 WHERE id = $1
 FOR UPDATE;

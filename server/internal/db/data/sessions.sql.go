@@ -430,33 +430,21 @@ func (q *Queries) ListStaleWorkerSessionIDs(ctx context.Context, arg ListStaleWo
 }
 
 const lockSession = `-- name: LockSession :one
-SELECT id, worker_id, browser, playwright_version, worker_address, mode, status, created_by_key, created_at, started_at, expires_at, last_heartbeat, keep_alive_ms, connect_metadata, pool, termination_requested
+SELECT status, termination_requested
 FROM sessions
 WHERE id = $1
 FOR UPDATE
 `
 
-func (q *Queries) LockSession(ctx context.Context, id uuid.UUID) (Session, error) {
+type LockSessionRow struct {
+	Status               SessionStatus
+	TerminationRequested pgtype.Bool
+}
+
+func (q *Queries) LockSession(ctx context.Context, id uuid.UUID) (LockSessionRow, error) {
 	row := q.db.QueryRow(ctx, lockSession, id)
-	var i Session
-	err := row.Scan(
-		&i.ID,
-		&i.WorkerID,
-		&i.Browser,
-		&i.PlaywrightVersion,
-		&i.WorkerAddress,
-		&i.Mode,
-		&i.Status,
-		&i.CreatedByKey,
-		&i.CreatedAt,
-		&i.StartedAt,
-		&i.ExpiresAt,
-		&i.LastHeartbeat,
-		&i.KeepAliveMs,
-		&i.ConnectMetadata,
-		&i.Pool,
-		&i.TerminationRequested,
-	)
+	var i LockSessionRow
+	err := row.Scan(&i.Status, &i.TerminationRequested)
 	return i, err
 }
 

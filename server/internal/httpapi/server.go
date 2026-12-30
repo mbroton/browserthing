@@ -259,7 +259,7 @@ func registerPublicRoutes(
 		Method:        http.MethodDelete,
 		Path:          "/sessions/{id}",
 		Summary:       "Terminate a session",
-		Description:   "Completes a pending session immediately. For a running session, the relay closes within one session heartbeat interval and releases its worker slot after closing.",
+		Description:   "Completes a pending session immediately. For a running session, the relay detects deletion on its next heartbeat and releases the worker slot after closing both connections.",
 		Tags:          []string{"Sessions"},
 		DefaultStatus: http.StatusNoContent,
 		Errors: []int{

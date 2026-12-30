@@ -24,9 +24,9 @@ servers can mark a healthy worker as stalled after a rejected request.
 
 ## Rolling server upgrades
 
-The server applies database migrations at startup. For the session deletion
-fix, you can upgrade server replicas one at a time. You do not need to stop
-all replicas first, run SQL, or change the configuration.
+When upgrading from v0.10.2 or earlier, you can update server replicas one at
+a time. The server applies database migrations at startup. The change to
+session deletion requires no manual SQL or configuration changes.
 
 If an older server owns the connection or handles the delete request, it can
 free the worker slot before the connection closes. Once all servers are
