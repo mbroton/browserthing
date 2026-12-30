@@ -67,6 +67,10 @@ in a comparison with Browserless on the same hardware.
 To compare BrowserThing with a browser pool or Playwright browser servers that
 you run yourself, see [compare with your own setup](/browserthing/docs/own-setup/).
 
+Try the [Blood Browser experiment](/browserthing/docs/blood-browser/) to
+compare two engines on the same Playwright task. The separate worker image
+uses a prebuilt Blood binary and requires trusted content.
+
 ## Run your browser service
 
 - [Architecture](/browserthing/docs/architecture/) explains sessions, worker selection, and recycling.

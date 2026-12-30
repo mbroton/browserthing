@@ -1,4 +1,6 @@
+import { execFile } from 'node:child_process';
 import { createRequire } from 'node:module';
+import { promisify } from 'node:util';
 import type { BrowserServer } from 'playwright-core';
 import { chromium, firefox, webkit } from 'playwright-core';
 import type { WorkerConfig } from './config.js';
@@ -422,7 +424,7 @@ export class BrowserWorker {
         const port = this.gateway?.listeningPort ?? this.config.gateway.port;
         return {
             address: `ws://${this.config.gateway.privateHostname}:${port}/`,
-            browser: this.config.browser.type,
+            browser: this.config.browser.type === 'blood' ? 'chromium' : this.config.browser.type,
             max_slots: this.config.gateway.maxSlots,
             playwright_version: playwrightVersion(),
             ...(this.config.controlPlane.pool && { pool: this.config.controlPlane.pool }),
@@ -615,6 +617,16 @@ async function launchPlaywrightServer(config: WorkerConfig, logger: Logger): Pro
         ...(config.browser.args.length > 0 && { args: config.browser.args }),
     };
     switch (config.browser.type) {
+        case 'blood': {
+            const executablePath = '/usr/local/bin/blood-browser';
+            const env = { HOME: '/tmp', LANG: 'C.UTF-8', PATH: '/usr/local/bin:/usr/bin:/bin' };
+            const { stdout } = await promisify(execFile)(executablePath, ['--version'], { env, timeout: 5000 });
+            logger.warn('Experimental Blood Browser has no security sandbox. Use only trusted content.', {
+                pool: config.controlPlane.pool,
+                version: stdout.trim(),
+            });
+            return chromium.launchServer({ ...common, executablePath, env, chromiumSandbox: true });
+        }
         case 'chromium': {
             const launch = (guard?: EgressGuardLaunchOptions) => chromium.launchServer({
                 ...common,

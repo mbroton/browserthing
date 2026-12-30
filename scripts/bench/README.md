@@ -1,5 +1,23 @@
 # Benchmarks
 
+For the separate [Blood Browser experiment](https://mbroton.github.io/browserthing/docs/blood-browser/),
+run these commands from the **repository root** on Linux x86-64 with AVX2
+and cgroup v2. Use a disposable machine without secrets. The local server
+disables authentication. Blood has no security sandbox.
+
+```sh
+npm ci --prefix scripts/bench
+docker compose -f docker-compose.blood.yaml up -d --build --wait
+node scripts/bench/blood.js
+docker compose -f docker-compose.blood.yaml down -v
+```
+
+The script uses port 8080 and the two workers from this Compose file. Keep
+them idle before the run. It checks five catalog results per batch, prints
+each sample, then reports batch times and worker memory for each pool.
+
+## Standard benchmarks
+
 Reproducible benchmarks for the grid:
 
 1. **Time-to-first-page** (`time-to-first-page.js`) — time from requesting a

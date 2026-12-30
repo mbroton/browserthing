@@ -9,6 +9,22 @@ A worker is a container that keeps one browser running and serves up to
 and share the browser process. The worker registers itself with the server on
 start; configuration is environment variables (see [`.env.example`](.env.example)).
 
+## Experimental Blood Browser
+
+[Dockerfile.blood](Dockerfile.blood) builds a separate Linux x86-64 image
+that needs AVX2. It sets `BROWSER_TYPE=blood` and `POOL=blood`. Use a
+dedicated non-default pool. The worker registers as `chromium` for Playwright
+routing and logs the Blood version. Do not mix engines in the same pool.
+The worker refuses headed mode, custom browser flags and
+`BLOCK_PRIVATE_NETWORKS=true`.
+
+Blood has no security sandbox. Use only trusted clients, pages and resources,
+without secrets. See [the local experiment](../docker-compose.blood.yaml)
+and [how to run it](https://mbroton.github.io/browserthing/docs/blood-browser/).
+The standard worker image does not include Blood. Playwright's
+`chromiumSandbox: true` keeps `--no-sandbox` out of the launch arguments.
+It cannot provide a sandbox for Blood.
+
 ## Tuning `MAX_SLOTS`
 
 `MAX_SLOTS` (default 5) caps how many sessions one worker serves at once.

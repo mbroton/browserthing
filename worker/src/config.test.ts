@@ -126,6 +126,22 @@ test('blocks private networks only when BLOCK_PRIVATE_NETWORKS is true', () => {
     assert.throws(() => parseConfig({ ...requiredEnvironment, BLOCK_PRIVATE_NETWORKS: 'yes' }), ZodError);
 });
 
+test('requires a separate headless pool without custom flags or the Chromium guard for Blood', () => {
+    const blood = { ...requiredEnvironment, BROWSER_TYPE: 'blood', POOL: 'blood' };
+    assert.equal(parseConfig(blood).browser.type, 'blood');
+    for (const [key, value] of [
+        ['POOL', undefined],
+        ['POOL', ''],
+        ['POOL', 'default'],
+        ['HEADLESS', 'false'],
+        ['BROWSER_ARGS', '["--lang=de-DE"]'],
+        ['BLOCK_PRIVATE_NETWORKS', 'true'],
+    ] as const) {
+        assert.throws(() => parseConfig({ ...blood, [key]: value }), (error: unknown) =>
+            error instanceof ZodError && error.issues.some(issue => issue.path[0] === key));
+    }
+});
+
 test('refuses BLOCK_PRIVATE_NETWORKS for Firefox and WebKit', () => {
     for (const browser of ['firefox', 'webkit']) {
         assert.throws(() => parseConfig({

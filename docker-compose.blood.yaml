@@ -1,0 +1,48 @@
+name: browserthing-blood
+
+services:
+  postgres:
+    extends:
+      file: docker-compose.local.yaml
+      service: postgres
+
+  server:
+    extends:
+      file: docker-compose.local.yaml
+      service: server
+    networks: [default, browsers]
+
+  worker:
+    extends:
+      file: docker-compose.local.yaml
+      service: worker
+    networks: [browsers]
+    cpus: 2
+    mem_limit: 1g
+
+  worker-blood:
+    build:
+      context: ./worker
+      dockerfile: Dockerfile.blood
+    init: true
+    networks: [browsers]
+    cpus: 2
+    mem_limit: 1g
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    restart: unless-stopped
+    tmpfs:
+      - /tmp
+    stop_grace_period: 60s
+    environment:
+      SERVER_URL: http://server:8080
+      DRAIN_TIMEOUT: 30
+    depends_on:
+      server:
+        condition: service_healthy
+
+networks:
+  browsers:
+    internal: true

@@ -4,8 +4,13 @@ description: Understand BrowserThing authentication, browser isolation, and netw
 ---
 
 BrowserThing is built for applications you trust. It trusts authenticated clients.
-Browsers can visit untrusted pages, but the service is not a security boundary
+The standard browsers can visit untrusted pages, but the service is not a security boundary
 between hostile clients.
+
+The [experimental Blood worker](/browserthing/docs/blood-browser/) requires
+trusted pages, scripts and other resources. Blood has no security sandbox.
+Keep secrets and untrusted clients off the test system. Every API key can
+select every pool. A pool name does not restrict access.
 
 ## Session isolation
 
@@ -66,7 +71,7 @@ register and send heartbeats to the server.
 
 Know these limits before you turn it on:
 
-- **Chromium only.** A Firefox or WebKit worker with this setting does not start.
+- **Chromium only.** A Firefox, WebKit or Blood worker with this setting does not start.
 - **All sessions on the worker.** There is no allowlist. Put the workers that
   must reach internal apps in a separate
   [worker pool](/browserthing/docs/scaling/#worker-pools) without this
@@ -191,7 +196,7 @@ proxies may record URLs. Use headers where your client supports them.
 
 ## Container configuration
 
-The worker image runs as the non-root `pwuser` user. The supplied Compose file
+The standard worker image runs as the non-root `pwuser` user. The supplied Compose file
 uses Playwright's Chromium seccomp profile. Keep these settings when you adapt
 the deployment. See
 [Playwright's Docker guidance](https://playwright.dev/docs/docker).

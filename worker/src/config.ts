@@ -14,7 +14,7 @@ export interface WorkerConfig {
         pool?: string;
     };
     browser: {
-        type: 'chromium' | 'firefox' | 'webkit';
+        type: 'chromium' | 'firefox' | 'webkit' | 'blood';
         headless: boolean;
         args: string[];
         blockPrivateNetworks: boolean;
@@ -91,7 +91,7 @@ const schema = z.object({
         )
         .transform(value => value || undefined)
         .optional(),
-    BROWSER_TYPE: z.enum(['chromium', 'firefox', 'webkit']).default('chromium'),
+    BROWSER_TYPE: z.enum(['chromium', 'firefox', 'webkit', 'blood']).default('chromium'),
     PORT: z.coerce.number().int().min(1).max(65535).default(3131),
     PRIVATE_HOSTNAME: z.string().min(1).optional(),
     MAX_SLOTS: z.coerce.number().int().min(1).max(1024).default(5),
@@ -103,6 +103,17 @@ const schema = z.object({
     LOG_FORMAT: z.enum(['json', 'text']).default('json'),
     BLOCK_PRIVATE_NETWORKS: z.enum(['true', 'false']).default('false').transform(value => value === 'true'),
 }).superRefine((values, context) => {
+    if (values.BROWSER_TYPE === 'blood') {
+        if (!values.POOL || values.POOL === 'default') {
+            context.addIssue({ code: 'custom', path: ['POOL'], message: 'Blood requires a non-default POOL' });
+        }
+        if (!values.HEADLESS) {
+            context.addIssue({ code: 'custom', path: ['HEADLESS'], message: 'Blood requires HEADLESS=true' });
+        }
+        if (values.BROWSER_ARGS.length) {
+            context.addIssue({ code: 'custom', path: ['BROWSER_ARGS'], message: 'Blood does not support BROWSER_ARGS' });
+        }
+    }
     if (!values.BLOCK_PRIVATE_NETWORKS) {
         return;
     }

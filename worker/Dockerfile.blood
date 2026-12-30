@@ -1,0 +1,17 @@
+FROM alpine:3.22 AS download
+RUN test "$(uname -m)" = x86_64 \
+    && wget -q -O blood.gz https://github.com/context-dot-dev/blood-browser/releases/download/v0.1.13/blood-browser-linux-x64.gz \
+    && echo '9ea35971e51934b295c6e6e6606f6ca60de7f0338057a55712b70b9045dd4727  blood.gz' | sha256sum -c - \
+    && gzip -dc blood.gz > blood-browser \
+    && chmod 755 blood-browser
+
+FROM node:24-bookworm-slim
+WORKDIR /browser_server
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev
+COPY --from=download /blood-browser /usr/local/bin/blood-browser
+COPY tsconfig.json ./
+COPY src/ ./src/
+ENV BROWSER_TYPE=blood POOL=blood
+USER node
+CMD ["node_modules/.bin/tsx", "src/index.ts"]

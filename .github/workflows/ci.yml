@@ -33,6 +33,7 @@ jobs:
         run: |
           npm ci
           node --check lib.js
+          node --check blood.js
           node --check time-to-first-page.js
           node --check throughput.js
 
@@ -60,6 +61,20 @@ jobs:
       - name: Test worker
         working-directory: ./worker
         run: npm test
+
+      - name: Smoke-test the experimental Blood worker
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        timeout-minutes: 5
+        env:
+          COMPOSE_FILE: docker-compose.blood.yaml
+          WS_ENDPOINT: ws://127.0.0.1:8080/?pool=blood
+        run: |
+          trap 'docker compose down -v' EXIT
+          trap 'echo "::warning::Experimental Blood smoke test failed"; docker compose logs worker-blood server' ERR
+          docker compose up -d --wait --build worker-blood
+          node --input-type=module -e "import { waitForWorkers } from './scripts/bench/lib.js'; await waitForWorkers(process.env.WS_ENDPOINT, 1, 1)"
+          npm run smoke --prefix worker
 
   server-tests:
     runs-on: ubuntu-latest

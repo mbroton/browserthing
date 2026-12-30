@@ -61,7 +61,7 @@ Worker time values are integer **seconds**.
 | --- | --- | --- |
 | `SERVER_URL` | Required | Server HTTP or HTTPS URL. |
 | `WORKER_API_KEY` | Unset | Bearer key for server requests. Required unless the server sets `AUTH_DISABLED=true`. |
-| `BROWSER_TYPE` | `chromium` | One of `chromium`, `firefox`, or `webkit`. |
+| `BROWSER_TYPE` | `chromium` | Standard image: `chromium`, `firefox`, or `webkit`. The [experimental image](/browserthing/docs/blood-browser/) uses `blood`. |
 | `POOL` | Unset | Worker pool that this worker serves. Clients select it with `?pool=<name>`. Unset means the pool named `default`. See [worker pools](/browserthing/docs/scaling/#worker-pools). |
 | `PORT` | `3131` | Port for browser relay connections. |
 | `PRIVATE_HOSTNAME` | Machine hostname | Address advertised to the server. It must be reachable from the server. |
@@ -73,6 +73,11 @@ Worker time values are integer **seconds**.
 | `DRAIN_TIMEOUT` | `300` | Maximum wait for open sessions on the old browser after a recycle, or during shutdown. Remaining sessions close when it expires. |
 | `LOG_LEVEL` | `info` | One of `debug`, `info`, `warn`, or `error`. |
 | `LOG_FORMAT` | `json` | One of `json` or `text`. |
+
+The [experimental Blood image](/browserthing/docs/blood-browser/) sets
+`BROWSER_TYPE=blood` and `POOL=blood`. It requires a dedicated non-default pool,
+`HEADLESS=true`, no extra browser arguments and `BLOCK_PRIVATE_NETWORKS=false`.
+The standard image does not include the Blood executable.
 
 A pool name has 1 to 63 lowercase letters, digits, and hyphens, and starts and
 ends with a letter or digit. An invalid `POOL` stops the worker at start.
