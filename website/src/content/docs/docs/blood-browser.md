@@ -1,6 +1,6 @@
 ---
 title: Running Playwright on Blood Browser
-description: Blood Browser finished five local catalog checks in 103 ms. Chromium took 276 ms. Run the same Playwright experiment with BrowserThing.
+description: We compared Blood Browser and Chromium on four local Playwright jobs and four public demo pages. Check the timings, resource errors and raw results.
 head:
   - tag: meta
     attrs:
@@ -9,20 +9,21 @@ head:
   - tag: meta
     attrs:
       property: og:image:alt
-      content: Median time for five concurrent catalog checks. Blood Browser took 103 ms and Chromium took 276 ms.
+      content: Median time for five parallel stock checks on a local site. Chromium took 454 ms and Blood took 295 ms.
 ---
 
-What happens if you keep the Playwright script, the server and the hardware
-the same, but change the browser that does the work?
+If a stock check spends 200 ms waiting for an API, how much time can a
+different browser save?
 
-We gave five simulated shoppers a catalog of 100 products. Each shopper had to find
-a different item. A Playwright session typed the product name, clicked
-**Find** and checked that the page showed exactly one result with the right
-name. We ran all five sessions at once.
+We built a small store that always takes 200 ms to answer. We asked
+Playwright to enter a product ID, click **Check stock** and verify the
+product name and quantity. With five customers at once, the median time
+until all five sessions closed was **454 ms with Chromium** and
+**295 ms with [Blood Browser](https://github.com/context-dot-dev/blood-browser)**.
 
-With [Blood Browser](https://github.com/context-dot-dev/blood-browser),
-the median batch time was **103 ms**. With Chromium, it took **276 ms**.
-All 300 searches passed.
+Blood finished sooner on all four local jobs we tested. On public demo
+pages, the results went both ways. Some pages passed our checks even
+though the browser could not load all their resources.
 
 :::caution[Experimental. Use only pages you control.]
 Blood has no security sandbox and has not had an independent security audit.
@@ -35,69 +36,129 @@ Read the [Blood security policy](https://github.com/context-dot-dev/blood-browse
 
 ## One change in the client
 
-BrowserThing keeps browsers running between tasks. Usually a Playwright
-client connects to the default pool. We added a second pool with one Blood
-worker. To send a task there, we changed the connection URL.
+BrowserThing keeps browsers running between jobs. We gave Blood its own
+worker pool. To send a job there, we changed the connection URL.
 
 ```js
 const browser = await chromium.connect('ws://127.0.0.1:8080/?pool=blood');
 ```
 
-Why does it still say `chromium`? The worker tells Playwright to launch
-the Blood executable through `chromium.launchServer()`. The server routes
-sessions by pool, browser type and Playwright version. It sees two Chromium
-pools. Only the worker knows which executable it started.
+Why does it still say `chromium`? The worker launches the Blood executable
+through Playwright's `chromium.launchServer()`. The server routes sessions by
+pool, browser type and Playwright version. It sees two Chromium pools.
+Only the worker knows which executable it started.
 
 Keep a separate pool for each engine. If you mix both in one pool, either
-can get the next task. The [pool rules](/browserthing/docs/scaling/#worker-pools)
+can get the next job. The [pool rules](/browserthing/docs/scaling/#worker-pools)
 prevent fallback to another pool. Every API key can select any pool.
 
-## What we measured
+## Four jobs on one machine
 
-We waited for five free slots in each pool. Then we ran 30 batches per
-engine and alternated which engine went first.
-Each batch opened five new connections through the server and its WebSocket
-relay. Both workers reused a browser and replaced it every 50 sessions.
+Each cell gives the median batch time in milliseconds, rounded to the
+nearest millisecond. The first number is for **one session**. The second
+is for **five sessions running together**.
 
-| Measurement | Chromium | Blood Browser |
+| Job | Chromium | Blood |
 | --- | ---: | ---: |
-| Median time for five searches | 276.3 ms | 102.8 ms |
-| 95th percentile for five searches | 346.3 ms | 126.8 ms |
-| Median worker memory | 284.4 MiB | 210.4 MiB |
+| Catalog | 103 / 289 | 51 / 101 |
+| Stock | 292 / 454 | 252 / 295 |
+| Report | 108 / 278 | 53 / 97 |
+| Docs | 152 / 793 | 94 / 310 |
 
-The clock started before the first connection and stopped after the last
-result check. It excluded worker startup and closing the connections.
-We used `page.setContent()` to load the same small HTML page with inline
-JavaScript. There was no remote site to wait for.
+The catalog used inline HTML and JavaScript to filter 100 items. The
+stock check loaded a separate script and called the delayed API. The
+report downloaded 10,000 orders, selected one store and checked the count,
+total and largest order. The last job opened the built [Scaling guide](/browserthing/docs/scaling/),
+waited for search and fonts, then switched the theme twice.
 
-We sampled memory 350 ms after the checks, with all five pages still open.
-We added the Linux cgroup counters `anon` and `shmem` for each worker,
-including Node.js and the browser. The sample excludes most file cache
-and does not show peak memory. Blood uses a RAM disk for `/tmp`, so its
-temporary files count toward shared memory. Chromium uses the container
-filesystem for `/tmp`.
+The API delay explains why a faster browser can make little difference
+to a single stock check. Both browsers have to wait for the service.
+The catalog has no such delay. It measures mostly what it costs to open
+a page and interact with a small DOM.
 
-We used an AMD Ryzen 5 5600 host running Linux. Docker limited each worker
-to two CPUs and 1 GiB of memory. The run used Playwright 1.65.2, its bundled
-Chromium headless shell and Blood Browser 0.1.13. Chromium ran with its
-sandbox enabled. Blood has no equivalent protection.
+### What we checked
+
+We timed each batch from the first connection through the last close.
+We excluded worker startup and capacity checks. Each session got a fresh
+context. We disabled the usual browser replacement after 50 sessions.
+Each job and batch size got 30 pairs across three fresh stacks. Each
+browser went first in half the pairs. The observed gap varied with
+order. For one catalog check, the median gap was
+63 ms when Chromium ran first and 43 ms when Blood ran first.
+
+In an early run, nine Chromium sessions finished the docs task with six
+script responses instead of seven. We changed the test to wait for the
+search input and reran both configurations. All 396 docs
+sessions in the standard comparison recorded the same 15 resource paths.
+Across all four jobs, both pools passed every check. Blood finished
+sooner in 240 of 240 measured pairs. A separate run on a fresh stack on
+the same host gave the same result in 80 more pairs. We kept those
+measurements separate from the table.
+
+Docker limited each worker to two CPUs and 1 GiB on one AMD Ryzen 5 5600
+host. We used Playwright 1.65.2, its bundled Chromium headless shell and
+Blood 0.1.13. The worker images use different versions of Node.js. We
+repeated the experiment with both browsers on the same Playwright image,
+Node version and memory-backed temporary storage. Blood still finished
+sooner in all 180 pairs for the catalog, stock and report jobs. For five
+stock checks, the medians were 452 ms with Chromium and 302 ms with Blood.
+
+Two Chromium docs sessions timed out while waiting for search, one at
+each batch size. We kept both failures in the data and withheld both
+docs comparisons for this second configuration. We do not know why the
+timeouts occurred. Chromium ran with its sandbox enabled. Blood has no equivalent protection.
+
+Across the three standard runs, the Chromium worker used 51 CPU seconds
+per run and peaked at 458–466 MiB. The Blood worker used 17–18 CPU
+seconds and peaked at 284–286 MiB. These are whole-container totals and
+peaks. They include startup, warmups, idle time and the worker process.
+The memory figures include file cache. They cannot tell you how much
+memory another tab will need.
+
+[Check the raw data and repeat the experiment](https://github.com/mbroton/browserthing/tree/034e7272e46a58a4eb7dfd97c54a7a2e8b354998/scripts/bench/blood).
+The files include the warmups, session timings, asset paths, recorded errors
+and worker counters. The analysis shows the spread of paired differences,
+the median for each run and the 95th percentiles. Treat those percentiles
+as estimates from small samples.
+
+## What happened on live sites?
+
+Our first four Blood visits failed certificate validation. The slim image
+lacked trusted CA roots. We added the CA bundle to the image and kept
+certificate checks enabled. We then made two visits per browser to each
+page through a relay limited to three demo hosts. Here are both times in
+milliseconds, in visit order.
+
+| Page | Chromium | Blood |
+| --- | ---: | ---: |
+| [Quotes](https://quotes.toscrape.com/) | 744.4, 708.1 | 703.7, 721.0 |
+| [Quotes with JavaScript](https://quotes.toscrape.com/js/) | 855.4, 801.4 | 808.5, 830.3 |
+| [Books](https://books.toscrape.com/) | 1133.4, 936.5 | 1405.2, 1432.7 |
+| [React TodoMVC](https://demo.playwright.dev/todomvc/) | 392.7, 379.6 | 312.2, 307.8 |
+
+Both browsers passed all eight tasks. **Only two visits per browser had
+no recorded errors.** Those were the TodoMVC visits, where we added a
+task, marked it complete and checked that it stayed complete after reload.
+
+The restricted network blocked Google Fonts on both Quotes pages. We
+could still read the ten expected authors. Both browsers blocked an HTTP
+jQuery script on Books, and Blood recorded two font responses where
+Chromium recorded one. Both found 20 books and returned the right first
+title and price. Passing these checks says little about how the pages
+looked. Two visits and changing network conditions cannot tell us which
+browser is faster on the web.
 
 ## Where we would use it
 
-Suppose you publish a catalog from a trusted build. Before you deploy,
-you want to check hundreds of filters against known product names. The
-checks need JavaScript, and you can verify the exact output. This is a good
-place to compare Blood with the browser you use today.
+Try Blood on a trusted build when you have many short JavaScript jobs
+with exact answers you can verify. Compare a sample against Chromium
+before you move a batch. Keep Chromium for checks that must match what
+Chrome users see. Do not send arbitrary URLs, user uploads or login
+sessions to Blood. These tests do not measure production throughput.
 
-Keep Chromium for tests that must match what Chrome users see. Do not send
-arbitrary URLs, user uploads or login sessions to Blood. A small local test
-cannot predict how many sessions your host can run or how a complex app
-will behave. Check the results on your own pages before you compare speed.
+## Try it locally
 
-## Run the experiment
-
-Use Linux x86-64 with AVX2, Docker Compose, cgroup v2 and Node.js 20 or
-later. Start from the [source repository](https://github.com/mbroton/browserthing).
+Use Linux x86-64 with AVX2, Docker Compose and Node.js 20 or later.
 The standard worker image does not include Blood.
 
 ```sh
@@ -105,13 +166,11 @@ git clone https://github.com/mbroton/browserthing.git
 cd browserthing
 npm ci --prefix scripts/bench
 docker compose -f docker-compose.blood.yaml up -d --build --wait
-node scripts/bench/blood.js
 ```
 
-The [benchmark script](https://github.com/mbroton/browserthing/blob/main/scripts/bench/blood.js)
-prints each sample and a summary. The local server listens on
-`127.0.0.1:8080` with authentication disabled. Both workers share an
-internal Docker network with the server and cannot fetch public sites.
+The local server listens on `127.0.0.1:8080` with authentication disabled.
+Both workers share an internal Docker network with the server and cannot
+fetch public sites in this setup.
 
 To try a different check, save this as `scripts/bench/try-blood.mjs`
 and run `node scripts/bench/try-blood.mjs` from the repository root.
