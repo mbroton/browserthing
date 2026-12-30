@@ -9,17 +9,21 @@ head:
   - tag: meta
     attrs:
       property: og:image:alt
-      content: Median time for five parallel stock checks on a local site. Chromium took 454 ms and Blood took 295 ms.
+      content: Blood vs. Chromium in four local Playwright tests. Five parallel sessions took 35–65% less time. Across full runs, Blood used 66% less CPU time and 38% less peak memory.
 ---
 
 With five Playwright tasks running in parallel, **Blood Browser cut median
-completion time by 35–65%** across four local tests. The biggest gains came
-from filtering products and processing orders in the browser.
+completion time by 35–65%** across four local tests on one machine.
 
 [BrowserThing](/browserthing/docs/) keeps browsers running so your Playwright
 scripts can connect without launching a new browser each time. We ran the
 same scripts against Chromium and [Blood Browser](https://github.com/context-dot-dev/blood-browser),
 an experimental browser that runs without a visible window.
+
+Three tests simulated tasks in an online store. We searched a product
+catalog, ran a report on orders and checked stock through an API with a
+fixed 200 ms delay. For the fourth test, we loaded a local copy of this site’s
+[Scaling guide](/browserthing/docs/scaling/) and switched between light and dark mode.
 
 ## Where did we save time?
 
@@ -30,16 +34,18 @@ the first connection until the last session closed.
 | --- | ---: | ---: |
 | Filter 100 products | 50% | **65%** |
 | Process 10,000 orders | 51% | **65%** |
-| Switch themes on our [Scaling guide](/browserthing/docs/scaling/) | 38% | **61%** |
+| Load the guide and switch themes | 38% | **61%** |
 | Check stock | 14% | **35%** |
 
-The smallest gain came when both browsers had to wait 200 ms for a
-stock API. Blood saved 40 ms on one check. For five checks in parallel,
-the median fell from **454 ms to 295 ms**.
+Blood saved the most time on the catalog and order report. The stock
+check spent most of its time waiting for the API, so switching browsers
+saved just 40 ms on one check. With five in parallel, the median fell
+from **454 ms to 295 ms**.
 
-Across three runs on one machine, the Blood worker also used **66% less CPU
-time** and **38% less peak memory**. Those figures compare median totals
-and peaks for the entire worker container, including startup and warmup.
+The Blood worker also used **66% less CPU time** and **38% less peak
+memory**. We measured total CPU time and peak memory for each worker
+container, including startup and warmup, and compared the medians of
+three runs.
 
 [See the raw results and repeat the tests](https://github.com/mbroton/browserthing/tree/1add7a74a5dc00615b8a1aa10a8f0632c8e83db2/scripts/bench/blood).
 
@@ -61,6 +67,8 @@ secrets. Pages can reach the BrowserThing server and services on the
 [Docker host](https://docs.docker.com/engine/network/port-publishing/#gateway-modes).
 :::
 
+[Set up Blood Browser with BrowserThing →](/browserthing/docs/blood-browser-setup/)
+
 <details>
 <summary>How we measured the difference</summary>
 
@@ -68,6 +76,9 @@ We compared 30 pairs of runs per task and batch size, alternating which
 browser went first. Both browsers were already running. All 240 pairs
 passed, and Blood finished sooner in every pair. We calculated the
 percentage reduction from each browser’s median time.
+
+Peak memory includes the worker, the browser and any file cache Docker
+counts against that container. Shared files can affect the result.
 
 We also repeated the tests with the same container image for both browsers.
 Blood finished sooner in all 180 pairs for the product, order and stock
@@ -78,51 +89,5 @@ The public tests used a separate restricted network. Two visits per
 browser per page cannot separate network delays from browser performance.
 On follow-up visits to the bookstore, Blood downloaded two formats of
 the same icon font. Chromium downloaded one.
-
-</details>
-
-<details>
-<summary>Try Blood locally with Playwright</summary>
-
-Use Linux x86-64 with AVX2, Docker Compose and Node.js 20 or later.
-The experiment starts a local server without authentication and two
-workers on an internal network without public internet access.
-
-```sh
-git clone https://github.com/mbroton/browserthing.git
-cd browserthing
-npm ci --prefix scripts/bench
-docker compose -f docker-compose.blood.yaml up -d --build --wait
-```
-
-Save this as `scripts/bench/try-blood.mjs` and run `node scripts/bench/try-blood.mjs` from the repository root. Remove `?pool=blood` to run on Chromium.
-
-```js
-import assert from 'node:assert/strict';
-import { chromium } from 'playwright';
-
-const browser = await chromium.connect('ws://127.0.0.1:8080/?pool=blood');
-try {
-  const page = await browser.newPage();
-  await page.setContent('<button onclick="this.textContent=6*7">Calculate</button>');
-  await page.click('button');
-  assert.equal(await page.textContent('button'), '42');
-} finally {
-  await browser.close();
-}
-```
-
-Check the Blood version, then remove the test containers and their database.
-
-```sh
-docker compose -f docker-compose.blood.yaml logs worker-blood
-docker compose -f docker-compose.blood.yaml down -v
-```
-
-The [separate worker image](https://github.com/mbroton/browserthing/blob/main/worker/Dockerfile.blood)
-sets `BROWSER_TYPE=blood` and `POOL=blood`. It requires headless mode,
-no extra browser arguments and `BLOCK_PRIVATE_NETWORKS=false`.
-Keep Blood in its own non-default [pool](/browserthing/docs/scaling/#worker-pools).
-Any valid API key can select any pool.
 
 </details>
