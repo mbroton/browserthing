@@ -1,0 +1,11 @@
+services:
+  worker:
+    tmpfs: [/tmp]
+  worker-blood:
+    build:
+      dockerfile: Dockerfile
+    environment:
+      BROWSER_TYPE: blood
+      POOL: blood
+    volumes:
+      - ${BLOOD_BINARY:?provide the verified executable}:/usr/local/bin/blood-browser:ro

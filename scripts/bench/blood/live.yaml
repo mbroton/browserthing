@@ -1,0 +1,33 @@
+x-targets: &targets
+  quotes.toscrape.com: 172.30.197.10
+  books.toscrape.com: 172.30.197.10
+  demo.playwright.dev: 172.30.197.10
+
+services:
+  worker:
+    extra_hosts: *targets
+  worker-blood:
+    extra_hosts: *targets
+  gateway:
+    image: nginx:1.27-alpine
+    user: nginx
+    entrypoint: [nginx, -g, "daemon off;"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    tmpfs: [/tmp]
+    volumes:
+      - ./scripts/bench/blood/live.conf:/etc/nginx/nginx.conf:ro
+    networks:
+      browsers:
+        ipv4_address: 172.30.197.10
+      outbound: {}
+
+networks:
+  browsers:
+    driver_opts:
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
+    ipam:
+      config:
+        - subnet: 172.30.197.0/24
+  outbound: {}

@@ -33,7 +33,8 @@ jobs:
         run: |
           npm ci
           node --check lib.js
-          node --check blood.js
+          for script in blood.js blood/*.js blood/*.mjs; do node --check "$script"; done
+          sh -n blood/run.sh
           node --check time-to-first-page.js
           node --check throughput.js
 
