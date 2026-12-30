@@ -38,12 +38,6 @@ The pool is built for your own applications and trusted clients. Browser context
 separate cookies and storage, but sessions share a browser process on each worker.
 See the [security boundary](#security-boundary).
 
-**Experiment with Blood Browser.** For short tasks on pages you control,
-[compare Blood with Chromium](https://mbroton.github.io/browserthing/docs/blood-browser/)
-using the same Playwright script. The [local experiment](docker-compose.blood.yaml)
-builds a separate worker image with a pinned Blood binary. Use only trusted
-content. Blood has no security sandbox.
-
 BrowserThing was previously named `playwright-distributed`.
 For existing installations, see [upgrading after the rename](#upgrading-after-the-rename).
 
@@ -261,10 +255,6 @@ BrowserThing is built for applications you trust. It trusts every authenticated
 client. Standard workers can visit untrusted pages. The standard Compose
 files bind the server to `127.0.0.1`, keep PostgreSQL and workers on a private
 network, and run workers as a non-root user with Playwright's seccomp profile.
-
-The experimental Blood worker has no security sandbox. Use only trusted pages
-and resources on a disposable host without secrets. Its internal Docker network
-can still reach the server and host services that listen on the bridge.
 
 An API key grants full browser and control-plane access, and authentication
 does not encrypt plain `http://`/`ws://` traffic — put the server behind a

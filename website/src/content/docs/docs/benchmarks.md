@@ -58,3 +58,6 @@ The repository includes
 for time to first page and session throughput. Use the
 [scaling guide](/browserthing/docs/scaling/#tune-slots) to tune worker capacity
 for your workload.
+
+We also [compared Blood Browser with Chromium](/browserthing/docs/blood-browser/)
+on four local Playwright tasks.

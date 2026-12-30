@@ -87,11 +87,6 @@ support refuses the registration of a worker that sets `POOL`: the worker logs
 a `422` error and stops. A worker without `POOL` registers with older and newer
 servers. See [worker pools](/browserthing/docs/scaling/#worker-pools).
 
-The [Blood Browser experiment](/browserthing/docs/blood-browser/) needs a
-server with pool support. It uses a separate image with a prebuilt Blood binary
-and needs no database changes. Rebuild the experimental image when the pinned binary or Playwright
-version changes. Check your tasks again before you use the new build.
-
 ## When the Playwright version changes
 
 The client and worker need matching Playwright major and minor versions.

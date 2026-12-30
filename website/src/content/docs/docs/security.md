@@ -7,11 +7,6 @@ BrowserThing is built for applications you trust. It trusts authenticated client
 The standard browsers can visit untrusted pages, but the service is not a security boundary
 between hostile clients.
 
-The [experimental Blood worker](/browserthing/docs/blood-browser/) requires
-trusted pages, scripts and other resources. Blood has no security sandbox.
-Keep secrets and untrusted clients off the test system. Every API key can
-select every pool. A pool name does not restrict access.
-
 ## Session isolation
 
 ```text
@@ -71,7 +66,7 @@ register and send heartbeats to the server.
 
 Know these limits before you turn it on:
 
-- **Chromium only.** A Firefox, WebKit or Blood worker with this setting does not start.
+- **Chromium only.** A Firefox or WebKit worker with this setting does not start.
 - **All sessions on the worker.** There is no allowlist. Put the workers that
   must reach internal apps in a separate
   [worker pool](/browserthing/docs/scaling/#worker-pools) without this
