@@ -161,6 +161,9 @@ its next heartbeat, closes both WebSocket peers with code `1001`, and then marks
 the session `completed` and frees its worker slot. The normal delay is at most
 one `SESSION_HEARTBEAT_INTERVAL` (10 seconds by default).
 
+During a [rolling upgrade](/browserthing/docs/upgrading/#rolling-server-upgrades),
+an older server can still free a slot before the connection closes.
+
 ## WebSocket routes
 
 ```text

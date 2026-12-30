@@ -1,5 +1,5 @@
 -- +goose Up
-ALTER TABLE sessions ADD COLUMN terminating_at timestamptz;
+ALTER TABLE sessions ADD COLUMN termination_requested boolean;
 
 -- +goose Down
-ALTER TABLE sessions DROP COLUMN terminating_at;
+ALTER TABLE sessions DROP COLUMN termination_requested;

@@ -9,10 +9,10 @@ FROM sessions
 WHERE id = $1
 FOR UPDATE;
 
--- StartSession is intentionally unused until the PR 4 relay attaches sessions.
 -- name: StartSession :one
 UPDATE sessions
 SET status = 'running',
+    termination_requested = false,
     started_at = now(),
     last_heartbeat = now(),
     expires_at = NULL
@@ -39,8 +39,8 @@ CROSS JOIN notified;
 WITH updated AS (
     UPDATE sessions
     SET status = CASE
-            WHEN terminating_at IS NULL THEN 'failed'::session_status
-            ELSE 'completed'::session_status
+            WHEN termination_requested THEN 'completed'::session_status
+            ELSE 'failed'::session_status
         END
     WHERE id = $1
       AND status IN ('pending', 'running')
@@ -57,18 +57,15 @@ CROSS JOIN notified;
 WITH updated AS (
     UPDATE sessions
     SET status = CASE
-            WHEN status = 'pending' THEN 'completed'
+            WHEN status = 'pending' OR termination_requested IS NULL THEN 'completed'
             ELSE status
         END,
-        terminating_at = CASE
-            WHEN status = 'running' THEN now()
-            ELSE terminating_at
+        termination_requested = CASE
+            WHEN status = 'running' AND termination_requested IS FALSE THEN true
         END
     WHERE id = $1
-      AND (
-          status = 'pending'
-          OR (status = 'running' AND terminating_at IS NULL)
-      )
+      AND status IN ('pending', 'running')
+      AND termination_requested IS NOT TRUE
     RETURNING sessions.*
 ), notified AS MATERIALIZED (
     SELECT pg_notify('capacity_changed', '')
@@ -84,7 +81,7 @@ UPDATE sessions
 SET last_heartbeat = now()
 WHERE id = $1
   AND status = 'running'
-  AND terminating_at IS NULL
+  AND termination_requested IS NOT TRUE
 RETURNING *;
 
 -- name: CountRunningSessionsByWorker :one
@@ -148,7 +145,7 @@ WHERE id IN (
     FROM sessions AS candidate
     WHERE candidate.worker_id = sqlc.arg(worker_id)
       AND candidate.status = 'running'
-      AND candidate.terminating_at IS NULL
+      AND candidate.termination_requested IS NOT TRUE
       AND candidate.started_at IS NOT NULL
       AND candidate.started_at < now() - sqlc.arg(grace_microseconds)::bigint * interval '1 microsecond'
       AND candidate.id != ALL(sqlc.arg(active_session_ids)::uuid[])
@@ -176,7 +173,7 @@ SET worker_id = sqlc.arg(worker_id),
 -- reassignment must never revive or move a session that has since ended.
 WHERE id = sqlc.arg(id)
   AND status = 'running'
-  AND terminating_at IS NULL
+  AND termination_requested IS NOT TRUE
 RETURNING *;
 
 -- name: ListSessionsByWorker :many

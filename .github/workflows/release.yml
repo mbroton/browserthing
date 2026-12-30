@@ -22,6 +22,8 @@ concurrency:
 jobs:
   verify-tag:
     runs-on: ubuntu-latest
+    outputs:
+      upgrade-note: ${{ steps.upgrade.outputs.note }}
     permissions:
       contents: read
     steps:
@@ -43,6 +45,15 @@ jobs:
             echo "Tag $GITHUB_REF_NAME does not point at a commit on main" >&2
             echo "Only reviewed commits that passed the required checks can be released" >&2
             exit 1
+          fi
+
+      - name: Include the session deletion upgrade note in the first release
+        id: upgrade
+        run: |
+          previous=$(git describe --tags --abbrev=0 --always --match 'v[0-9]*' --exclude '*-*' HEAD^)
+          migration=server/internal/db/migrations/00004_session_terminating.sql
+          if [[ -n "$(git diff --name-only --diff-filter=A "$previous" HEAD -- "$migration")" ]]; then
+            echo 'note=**Upgrading from v0.10.2 or earlier** — The server updates the database automatically. You can upgrade server replicas one at a time. The session deletion fix requires no manual SQL or configuration changes. Until all servers are updated, an older server can still free a worker slot before the connection closes.' >> "$GITHUB_OUTPUT"
           fi
 
   # Runs the full CI suite against the tagged commit. Calling ci.yml keeps the
@@ -173,7 +184,7 @@ jobs:
         run: docker compose down
 
   publish:
-    needs: [checks, build]
+    needs: [verify-tag, checks, build]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -257,5 +268,6 @@ jobs:
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v3
         with:
+          body: ${{ needs.verify-tag.outputs.upgrade-note }}
           generate_release_notes: true
           prerelease: ${{ contains(github.ref_name, '-') }}

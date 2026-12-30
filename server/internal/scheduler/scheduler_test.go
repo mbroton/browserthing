@@ -431,7 +431,7 @@ func TestScheduler_Reassign(t *testing.T) {
 		if err != nil {
 			t.Fatalf("GetSession() returned an error: %v", err)
 		}
-		if stored.WorkerID != failedWorkerID || stored.Status != data.SessionStatusRunning || stored.TerminatingAt == nil {
+		if stored.WorkerID != failedWorkerID || stored.Status != data.SessionStatusRunning || !stored.TerminationRequested.Bool {
 			t.Fatalf("stored session = %+v, want unchanged terminating session on %s", stored, failedWorkerID)
 		}
 	})
@@ -1148,7 +1148,10 @@ func TestScheduler_HeartbeatReconciliationAndRecycling(t *testing.T) {
 	t.Run("heartbeat leaves a deleted session for the relay to complete", func(t *testing.T) {
 		truncate(t, pool)
 		workerID := insertWorker(t, pool, queries, workerSpec{})
-		sessionID := insertSession(t, pool, queries, workerID, data.SessionStatusRunning)
+		sessionID := insertSession(t, pool, queries, workerID, data.SessionStatusPending)
+		if _, err := queries.StartSession(t.Context(), sessionID); err != nil {
+			t.Fatal(err)
+		}
 		if _, err := pool.Exec(t.Context(),
 			"UPDATE sessions SET started_at = now() - interval '1 minute' WHERE id = $1", sessionID,
 		); err != nil {

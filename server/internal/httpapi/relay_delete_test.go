@@ -301,7 +301,10 @@ func TestRelay_DeleteSlotAndAttachRace(t *testing.T) {
 		truncateTables(t, pool)
 		worker := newEchoWorker(t)
 		workerID := insertRelayWorker(t, queries, worker.wsURL(), "chromium", "1.62.1", 1)
-		sessionID := insertTestSession(t, pool, queries, workerID, data.SessionStatusRunning)
+		sessionID := insertTestSession(t, pool, queries, workerID, data.SessionStatusPending)
+		if _, err := queries.StartSession(t.Context(), sessionID); err != nil {
+			t.Fatal(err)
+		}
 
 		deleteSession(t, sessionID.String())
 

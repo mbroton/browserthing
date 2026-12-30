@@ -22,6 +22,16 @@ Upgrade both components to handle WebSocket handshake rejections correctly.
 Older workers report browser version and header rejections as `502`. Older
 servers can mark a healthy worker as stalled after a rejected request.
 
+## Rolling server upgrades
+
+The server applies database migrations at startup. For the session deletion
+fix, you can upgrade server replicas one at a time. You do not need to stop
+all replicas first, run SQL, or change the configuration.
+
+If an older server owns the connection or handles the delete request, it can
+free the worker slot before the connection closes. Once all servers are
+updated, the slot stays in use until the relay closes the connection.
+
 ## Preserve the Compose project and database
 
 Keep your existing `.env` file and Compose project name. If you change the
@@ -52,12 +62,8 @@ docker compose up -d
 docker compose ps
 ```
 
-The server applies database migrations when it starts. Check server and worker
-logs, then run a client connection using a compatible Playwright version.
-
-Do not run old and new server replicas together across this upgrade. An old
-replica does not close a running session that a new replica deletes, and the
-session keeps its worker slot until the old replica drains or restarts.
+Check server and worker logs, then run a client connection using a compatible
+Playwright version.
 
 ## Worker pools
 

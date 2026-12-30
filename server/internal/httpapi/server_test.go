@@ -247,7 +247,10 @@ func TestServer_WorkerAndSessionRoutes(t *testing.T) {
 		)
 	}
 
-	sessionID := insertTestSession(t, pool, queries, worker.ID, data.SessionStatusRunning)
+	sessionID := insertTestSession(t, pool, queries, worker.ID, data.SessionStatusPending)
+	if _, err := queries.StartSession(t.Context(), sessionID); err != nil {
+		t.Fatal(err)
+	}
 	_, err = pool.Exec(
 		t.Context(),
 		`UPDATE sessions SET connect_metadata = '{"source":"test"}'::jsonb WHERE id = $1`,
@@ -281,8 +284,8 @@ func TestServer_WorkerAndSessionRoutes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetSession() after termination returned an error: %v", err)
 	}
-	if terminated.Status != data.SessionStatusRunning || terminated.TerminatingAt == nil {
-		t.Fatalf("terminated running session = status %q terminating_at %v, want running with terminating_at set", terminated.Status, terminated.TerminatingAt)
+	if terminated.Status != data.SessionStatusRunning || !terminated.TerminationRequested.Bool {
+		t.Fatalf("terminated session = %+v, want running with termination requested", terminated)
 	}
 	pendingSessionID := insertTestSession(t, pool, queries, worker.ID, data.SessionStatusPending)
 	terminatePending := requestJSON(t, server.Handler, http.MethodDelete, "/v1/sessions/"+pendingSessionID.String(), nil, "")

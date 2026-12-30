@@ -150,7 +150,7 @@ func (h *relayHandler) explicit(w http.ResponseWriter, request *http.Request) {
 	switch session.Status {
 	case data.SessionStatusPending:
 	case data.SessionStatusRunning:
-		if session.TerminatingAt != nil {
+		if session.TerminationRequested.Bool {
 			writeRelayError(w, http.StatusGone, "session is no longer available")
 			return
 		}
@@ -276,7 +276,7 @@ func (h *relayHandler) upgradeLiveSession(
 		writeRelayError(w, http.StatusInternalServerError, "internal server error")
 		return nil, false
 	}
-	if locked.Status != data.SessionStatusRunning || locked.TerminatingAt != nil {
+	if locked.Status != data.SessionStatusRunning || locked.TerminationRequested.Bool {
 		_ = tx.Rollback(context.Background())
 		h.closeWorker(sessionID, worker, websocket.CloseGoingAway, "session terminated")
 		if locked.Status == data.SessionStatusRunning {
@@ -453,7 +453,7 @@ func (h *relayHandler) writeRejectedStart(w http.ResponseWriter, request *http.R
 		writeRelayError(w, http.StatusGone, "session is no longer available")
 		return
 	}
-	if session.Status == data.SessionStatusRunning && session.TerminatingAt == nil {
+	if session.Status == data.SessionStatusRunning && !session.TerminationRequested.Bool {
 		writeRelayError(w, http.StatusConflict, "session already has an attached client")
 		return
 	}
