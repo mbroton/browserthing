@@ -111,6 +111,85 @@ func TestMigratePoolsKeepsExistingRowsInDefaultPool(t *testing.T) {
 	}
 }
 
+func TestMigrateSessionDeletionAcrossServerVersions(t *testing.T) {
+	pool := newTestPool(t)
+	ctx := t.Context()
+	sqlDB := stdlib.OpenDBFromPool(pool)
+	defer sqlDB.Close()
+	provider, err := goose.NewProvider(goose.DialectPostgres, sqlDB, migrations.Files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.UpTo(ctx, 3); err != nil {
+		t.Fatal(err)
+	}
+
+	workerID, running, pending := uuid.New(), uuid.New(), uuid.New()
+	mustInsertTestSession(t, pool, testSessionSpec{id: running, workerID: workerID, status: data.SessionStatusRunning})
+	mustInsertTestSession(t, pool, testSessionSpec{id: pending, workerID: workerID, status: data.SessionStatusPending})
+	if err := db.Migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	queries := data.New(pool)
+
+	checkOldRelay := func(t *testing.T, id uuid.UUID) {
+		t.Helper()
+		if _, err := queries.TerminateSession(ctx, id); err != nil {
+			t.Fatal(err)
+		}
+		heartbeat, err := pool.Exec(ctx, "UPDATE sessions SET last_heartbeat = now() WHERE id = $1 AND status = 'running'", id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if heartbeat.RowsAffected() != 0 {
+			t.Fatal("the old relay could still renew its heartbeat after DELETE")
+		}
+		session, err := queries.GetSession(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if session.Status != data.SessionStatusCompleted {
+			t.Fatalf("old relay session status = %q, want completed", session.Status)
+		}
+	}
+	t.Run("old relay already running at upgrade", func(t *testing.T) {
+		checkOldRelay(t, running)
+	})
+	t.Run("old relay attaches to a new reservation", func(t *testing.T) {
+		claimed, err := queries.InsertClaimedSession(ctx, data.InsertClaimedSessionParams{
+			ID: uuid.New(), WorkerID: workerID, Pool: "default", Browser: "chromium",
+			PlaywrightVersion: "1.62.1", WorkerAddress: "ws://worker:3000", PendingTtlMicroseconds: time.Minute.Microseconds(),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		start, err := pool.Exec(ctx, `UPDATE sessions SET status = 'running', started_at = now(),
+    last_heartbeat = now(), expires_at = NULL WHERE id = $1 AND status = 'pending'`, claimed.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if start.RowsAffected() != 1 {
+			t.Fatal("the old relay could not start the session")
+		}
+		checkOldRelay(t, claimed.ID)
+	})
+	t.Run("new relay attaches to an old reservation", func(t *testing.T) {
+		if _, err := queries.StartSession(ctx, pending); err != nil {
+			t.Fatal(err)
+		}
+		session, err := queries.TerminateSession(ctx, pending)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if session.Status != data.SessionStatusRunning {
+			t.Fatalf("new relay session status = %q, want running until the relay closes", session.Status)
+		}
+		if _, err := queries.RenewSessionHeartbeat(ctx, pending); !errors.Is(err, pgx.ErrNoRows) {
+			t.Fatalf("new relay heartbeat after DELETE = %v, want no rows", err)
+		}
+	})
+}
+
 func TestMigrateConcurrent(t *testing.T) {
 	const migrationCount = 8
 
@@ -408,10 +487,101 @@ func TestQueries(t *testing.T) {
 		t.Fatalf("TerminateSession() returned an error: %v", err)
 	}
 	if terminated.Status != data.SessionStatusCompleted {
-		t.Fatalf("TerminateSession().Status = %q, want %q", terminated.Status, data.SessionStatusCompleted)
+		t.Fatalf("TerminateSession(pending) status = %q, want completed", terminated.Status)
+	}
+	pendingNotifyCtx, cancelPendingNotify := context.WithTimeout(t.Context(), time.Second)
+	defer cancelPendingNotify()
+	if _, err := capacityListener.Conn().WaitForNotification(pendingNotifyCtx); err != nil {
+		t.Fatalf("waiting for pending TerminateSession() capacity notification: %v", err)
 	}
 	if _, err := queries.TerminateSession(t.Context(), pendingSessionID); !errors.Is(err, pgx.ErrNoRows) {
 		t.Fatalf("second TerminateSession() error = %v, want %v", err, pgx.ErrNoRows)
+	}
+
+	runningSessionID := testUUID(6)
+	mustInsertTestSession(t, pool, testSessionSpec{
+		id:       runningSessionID,
+		workerID: workerID,
+		status:   data.SessionStatusPending,
+	})
+	if _, err := queries.StartSession(t.Context(), runningSessionID); err != nil {
+		t.Fatal(err)
+	}
+	terminatedRunning, err := queries.TerminateSession(t.Context(), runningSessionID)
+	if err != nil {
+		t.Fatalf("TerminateSession(running) returned an error: %v", err)
+	}
+	if terminatedRunning.Status != data.SessionStatusRunning || !terminatedRunning.TerminationRequested.Bool {
+		t.Fatalf("TerminateSession(running) = %+v, want running with termination requested", terminatedRunning)
+	}
+	if _, err := pool.Exec(t.Context(), "SELECT pg_notify('capacity_changed', 'after-running-terminate')"); err != nil {
+		t.Fatalf("emitting sentinel capacity notification: %v", err)
+	}
+	sentinelCtx, cancelSentinel := context.WithTimeout(t.Context(), time.Second)
+	defer cancelSentinel()
+	sentinel, err := capacityListener.Conn().WaitForNotification(sentinelCtx)
+	if err != nil {
+		t.Fatalf("waiting for sentinel capacity notification: %v", err)
+	}
+	if sentinel.Payload != "after-running-terminate" {
+		t.Fatalf("unexpected notification payload %q before sentinel; TerminateSession(running) must not notify capacity_changed", sentinel.Payload)
+	}
+	if _, err := queries.TerminateSession(t.Context(), runningSessionID); !errors.Is(err, pgx.ErrNoRows) {
+		t.Fatalf("second TerminateSession(running) error = %v, want %v", err, pgx.ErrNoRows)
+	}
+	if _, err := queries.RenewSessionHeartbeat(t.Context(), runningSessionID); !errors.Is(err, pgx.ErrNoRows) {
+		t.Fatalf("RenewSessionHeartbeat() for terminating session error = %v, want %v", err, pgx.ErrNoRows)
+	}
+	if _, err := queries.ReassignRunningSession(t.Context(), data.ReassignRunningSessionParams{
+		WorkerID:          workerID,
+		PlaywrightVersion: "1.58.2",
+		WorkerAddress:     "ws://worker:3001",
+		ID:                runningSessionID,
+	}); !errors.Is(err, pgx.ErrNoRows) {
+		t.Fatalf("ReassignRunningSession() for terminating session error = %v, want %v", err, pgx.ErrNoRows)
+	}
+	completedRunning, err := queries.CompleteSession(t.Context(), runningSessionID)
+	if err != nil {
+		t.Fatalf("CompleteSession() for terminating session returned an error: %v", err)
+	}
+	if completedRunning.Status != data.SessionStatusCompleted {
+		t.Fatalf("CompleteSession() for terminating session status = %q, want %q", completedRunning.Status, data.SessionStatusCompleted)
+	}
+	completedNotifyCtx, cancelCompletedNotify := context.WithTimeout(t.Context(), time.Second)
+	defer cancelCompletedNotify()
+	if _, err := capacityListener.Conn().WaitForNotification(completedNotifyCtx); err != nil {
+		t.Fatalf("waiting for CompleteSession() capacity notification on terminating session: %v", err)
+	}
+
+	failingTerminatedID := testUUID(7)
+	mustInsertTestSession(t, pool, testSessionSpec{
+		id:       failingTerminatedID,
+		workerID: workerID,
+		status:   data.SessionStatusPending,
+	})
+	if _, err := queries.StartSession(t.Context(), failingTerminatedID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := queries.TerminateSession(t.Context(), failingTerminatedID); err != nil {
+		t.Fatalf("TerminateSession(failingTerminated) returned an error: %v", err)
+	}
+	failedTerminated, err := queries.FailSession(t.Context(), failingTerminatedID)
+	if err != nil {
+		t.Fatalf("FailSession() for terminating session returned an error: %v", err)
+	}
+	if failedTerminated.Status != data.SessionStatusCompleted {
+		t.Fatalf("FailSession() for terminating session status = %q, want %q", failedTerminated.Status, data.SessionStatusCompleted)
+	}
+	failedNotifyCtx, cancelFailedNotify := context.WithTimeout(t.Context(), time.Second)
+	defer cancelFailedNotify()
+	if _, err := capacityListener.Conn().WaitForNotification(failedNotifyCtx); err != nil {
+		t.Fatalf("waiting for FailSession() capacity notification on terminating session: %v", err)
+	}
+	if _, err := pool.Exec(t.Context(), "DELETE FROM sessions WHERE id = $1", failingTerminatedID); err != nil {
+		t.Fatalf("deleting failed-terminated test session: %v", err)
+	}
+	if _, err := pool.Exec(t.Context(), "DELETE FROM sessions WHERE id = $1", runningSessionID); err != nil {
+		t.Fatalf("deleting running termination test session: %v", err)
 	}
 	if _, err := pool.Exec(t.Context(), "DELETE FROM sessions WHERE id = $1", pendingSessionID); err != nil {
 		t.Fatalf("deleting terminated transition test session: %v", err)

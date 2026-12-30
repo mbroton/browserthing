@@ -247,7 +247,10 @@ func TestServer_WorkerAndSessionRoutes(t *testing.T) {
 		)
 	}
 
-	sessionID := insertTestSession(t, pool, queries, worker.ID, data.SessionStatusRunning)
+	sessionID := insertTestSession(t, pool, queries, worker.ID, data.SessionStatusPending)
+	if _, err := queries.StartSession(t.Context(), sessionID); err != nil {
+		t.Fatal(err)
+	}
 	_, err = pool.Exec(
 		t.Context(),
 		`UPDATE sessions SET connect_metadata = '{"source":"test"}'::jsonb WHERE id = $1`,
@@ -281,8 +284,20 @@ func TestServer_WorkerAndSessionRoutes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetSession() after termination returned an error: %v", err)
 	}
-	if terminated.Status != data.SessionStatusCompleted {
-		t.Fatalf("terminated session status = %q, want %q", terminated.Status, data.SessionStatusCompleted)
+	if terminated.Status != data.SessionStatusRunning || !terminated.TerminationRequested.Bool {
+		t.Fatalf("terminated session = %+v, want running with termination requested", terminated)
+	}
+	pendingSessionID := insertTestSession(t, pool, queries, worker.ID, data.SessionStatusPending)
+	terminatePending := requestJSON(t, server.Handler, http.MethodDelete, "/v1/sessions/"+pendingSessionID.String(), nil, "")
+	if terminatePending.Code != http.StatusNoContent {
+		t.Fatalf("terminate pending session status = %d, want %d: %s", terminatePending.Code, http.StatusNoContent, terminatePending.Body.String())
+	}
+	terminatedPending, err := queries.GetSession(t.Context(), pendingSessionID)
+	if err != nil {
+		t.Fatalf("GetSession() after pending termination returned an error: %v", err)
+	}
+	if terminatedPending.Status != data.SessionStatusCompleted {
+		t.Fatalf("terminated pending session status = %q, want %q", terminatedPending.Status, data.SessionStatusCompleted)
 	}
 	missingTerminate := requestJSON(t, server.Handler, http.MethodDelete, "/v1/sessions/"+uuid.NewString(), nil, "")
 	if missingTerminate.Code != http.StatusNotFound {

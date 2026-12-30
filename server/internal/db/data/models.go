@@ -155,21 +155,22 @@ type APIKey struct {
 }
 
 type Session struct {
-	ID                uuid.UUID
-	WorkerID          uuid.UUID
-	Browser           string
-	PlaywrightVersion string
-	WorkerAddress     string
-	Mode              SessionMode
-	Status            SessionStatus
-	CreatedByKey      *uuid.UUID
-	CreatedAt         time.Time
-	StartedAt         *time.Time
-	ExpiresAt         *time.Time
-	LastHeartbeat     time.Time
-	KeepAliveMs       pgtype.Int4
-	ConnectMetadata   []byte
-	Pool              string
+	ID                   uuid.UUID
+	WorkerID             uuid.UUID
+	Browser              string
+	PlaywrightVersion    string
+	WorkerAddress        string
+	Mode                 SessionMode
+	Status               SessionStatus
+	CreatedByKey         *uuid.UUID
+	CreatedAt            time.Time
+	StartedAt            *time.Time
+	ExpiresAt            *time.Time
+	LastHeartbeat        time.Time
+	KeepAliveMs          pgtype.Int4
+	ConnectMetadata      []byte
+	Pool                 string
+	TerminationRequested pgtype.Bool
 }
 
 type Worker struct {
