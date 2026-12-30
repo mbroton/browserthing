@@ -16,18 +16,20 @@ if [ "${1:-}" = --matched ]; then
   export COMPOSE_FILE="$COMPOSE_FILE:scripts/bench/blood/matched.yaml"
   docker compose build worker-blood >&2
 fi
+failed=0
 for run in 1 2 3; do
   docker compose up -d --wait >&2
-  node scripts/bench/blood.js "$run"
+  node scripts/bench/blood.js "$run" || failed=1
   for service in worker worker-blood; do
     id=$(docker compose ps -q "$service")
     restarts=$(docker inspect -f '{{.RestartCount}}' "$id")
-    test "$restarts" = 0
+    test "$restarts" = 0 || failed=1
     docker compose exec -T "$service" sh -ec '
       cd /sys/fs/cgroup
-      printf "{\"run\":%s,\"service\":\"%s\",\"peakBytes\":%s,\"cpuUs\":%s,\"oomKills\":%s}\n" \
-        "$1" "$2" "$(cat memory.peak)" "$(grep "^usage_usec " cpu.stat | cut -d" " -f2)" "$(grep "^oom_kill " memory.events | cut -d" " -f2)"
-    ' sh "$run" "$service"
+      printf "{\"run\":%s,\"service\":\"%s\",\"restarts\":%s,\"peakBytes\":%s,\"cpuUs\":%s,\"oomKills\":%s}\n" \
+        "$1" "$2" "$3" "$(cat memory.peak)" "$(grep "^usage_usec " cpu.stat | cut -d" " -f2)" "$(grep "^oom_kill " memory.events | cut -d" " -f2)"
+    ' sh "$run" "$service" "$restarts"
   done
   docker compose down -v >&2
 done
+exit "$failed"

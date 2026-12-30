@@ -31,7 +31,7 @@ async function session(pool, task, id) {
     });
     page.on('requestfailed', r => result.errors.push(`${r.failure().errorText} ${r.url().split('?')[0]}`));
     page.on('pageerror', error => result.errors.push(message(error)));
-    await withDeadline(tasks[task](page, id), online ? 30000 : 12000, task);
+    result.assets = await withDeadline(tasks[task](page, id), online ? 30000 : 12000, task);
     result.checked = elapsed(start);
   } catch (error) {
     result.failure = message(error);
@@ -58,7 +58,7 @@ for (let round = online ? 1 : 0; round <= (online ? 2 : 10); round++) {
       const sessions = await Promise.all([13, 78, 24, 56, 89].slice(0, size).map(id => session(pool, task, id)));
       const ms = elapsed(start);
       console.log(JSON.stringify({ run, round, task, size, pool, ms, sessions }));
-      if (sessions.some(s => s.failure || s.closeFailure)) process.exitCode = 1;
+      if (sessions.some(s => s.failure || s.closeFailure || (!online && s.errors.length))) process.exitCode = 1;
       if (online) await sleep(2500);
     }
   }

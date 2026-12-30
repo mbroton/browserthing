@@ -12,6 +12,7 @@ const sizes = [1, 5];
 const pairs = new Map();
 const counters = rows.filter(row => row.service);
 const batches = rows.filter(row => row.sessions);
+const docsAssets = batches.find(row => row.task === 'docs').sessions[0].assets;
 const sessions = batches.flatMap(row => row.sessions);
 const failures = sessions.filter(s => s.failure || s.closeFailure || s.errors.length);
 console.log(`${sessions.length} sessions including warmup, ${failures.length} with errors`);
@@ -34,8 +35,10 @@ for (const batch of batches) {
     if (['stock', 'report'].includes(task)) assert.equal(counts['fetch:200'], 1);
     if (task === 'stock') assert.equal(counts['script:200'], 1);
     if (task === 'docs') {
-      assert.ok(counts['stylesheet:200'] >= 4 && counts['script:200'] >= 6);
+      assert.ok(counts['stylesheet:200'] >= 4 && counts['script:200'] >= 7);
       assert.ok(counts['font:200'] >= 2 && counts['image:200'] >= 1);
+      assert.ok(s.assets.some(path => path.includes('/ui-core.')));
+      assert.deepEqual(s.assets, docsAssets, 'Different docs resources');
     }
   }
   const key = [run, round, task, size].join('/');
@@ -68,7 +71,7 @@ for (const task of tasks) {
 for (const service of ['worker', 'worker-blood']) {
   const samples = counters.filter(row => row.service === service);
   assert.deepEqual(samples.map(row => row.run), runs);
-  assert.ok(samples.every(row => row.oomKills === 0 && row.peakBytes > 0 && row.cpuUs > 0));
+  assert.ok(samples.every(row => row.restarts === 0 && row.oomKills === 0 && row.peakBytes > 0 && row.cpuUs > 0));
   console.log(service, 'peak MiB', samples.map(s => fixed(s.peakBytes / 2 ** 20)),
     'CPU seconds', samples.map(s => fixed(s.cpuUs / 1e6)));
 }

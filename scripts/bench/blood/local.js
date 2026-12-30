@@ -49,6 +49,7 @@ export const local = {
     });
     await visit(page, '/browserthing/docs/scaling/');
     assert.equal(await page.locator('h1').textContent(), 'Scaling');
+    await page.locator('#starlight__search input').waitFor({ state: 'attached' });
     const assets = await page.evaluate(async () => {
       await document.fonts.ready;
       return [...document.querySelectorAll('script[src], link[rel="stylesheet"]')].map(el => el.src || el.href);
@@ -60,5 +61,6 @@ export const local = {
       await theme.selectOption(value);
       assert.equal(await page.locator('html').getAttribute('data-theme'), value);
     }
+    return [...loaded].map(url => new URL(url).pathname).sort();
   },
 };
