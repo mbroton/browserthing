@@ -182,6 +182,7 @@ export class SessionGateway extends EventEmitter<GatewayEvents> {
             upstream = new WebSocket(endpoint, {
                 headers: forwardedHeaders(request.headers),
                 handshakeTimeout: upstreamHandshakeTimeoutMs,
+                perMessageDeflate: false,
             });
         } catch {
             rejectUpgrade(socket, 502, 'Browser connection failed');

@@ -85,6 +85,7 @@ test('forwards only Playwright headers and User-Agent', async t => {
     assert.equal(request.headers.authorization, undefined);
     assert.equal(request.headers.cookie, undefined);
     assert.equal(request.headers['x-unrelated'], undefined);
+    assert.equal(request.headers['sec-websocket-extensions'], undefined);
 
     client.close();
     await waitForClose(client);
