@@ -4,7 +4,7 @@ description: Understand BrowserThing authentication, browser isolation, and netw
 ---
 
 BrowserThing is built for applications you trust. It trusts authenticated clients.
-Browsers can visit untrusted pages, but the service is not a security boundary
+The standard browsers can visit untrusted pages, but the service is not a security boundary
 between hostile clients.
 
 ## Session isolation
@@ -191,7 +191,7 @@ proxies may record URLs. Use headers where your client supports them.
 
 ## Container configuration
 
-The worker image runs as the non-root `pwuser` user. The supplied Compose file
+The standard worker image runs as the non-root `pwuser` user. The supplied Compose file
 uses Playwright's Chromium seccomp profile. Keep these settings when you adapt
 the deployment. See
 [Playwright's Docker guidance](https://playwright.dev/docs/docker).

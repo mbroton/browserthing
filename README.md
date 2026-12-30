@@ -252,10 +252,9 @@ versions must still match as described in the quick start.
 ### Security boundary
 
 BrowserThing is built for applications you trust. It trusts every authenticated
-client while letting browsers visit untrusted pages. The
-compose files bind the server to `127.0.0.1`, keep PostgreSQL and workers on
-an internal network, and run workers as a non-root user with Playwright's
-Chromium sandbox profile.
+client. Standard workers can visit untrusted pages. The standard Compose
+files bind the server to `127.0.0.1`, keep PostgreSQL and workers on a private
+network, and run workers as a non-root user with Playwright's seccomp profile.
 
 An API key grants full browser and control-plane access, and authentication
 does not encrypt plain `http://`/`ws://` traffic — put the server behind a

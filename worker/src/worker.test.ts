@@ -236,9 +236,10 @@ test('a draining worker re-asserts drain intent after an available heartbeat', a
     await worker.shutdown(0);
 });
 
-for (const [name, pool, expected] of [
-    ['omits pool from the registration when POOL is unset', undefined, undefined],
-    ['sends pool in the registration when POOL is set', 'long', 'long'],
+for (const [name, pool, type] of [
+    ['omits pool from the registration when POOL is unset', undefined, 'chromium'],
+    ['sends pool in the registration when POOL is set', 'long', 'chromium'],
+    ['registers Blood with the Chromium protocol in its own pool', 'blood', 'blood'],
 ] as const) {
     test(name, async t => {
         const bodies: Array<Record<string, unknown>> = [];
@@ -259,6 +260,7 @@ for (const [name, pool, expected] of [
         const config = testConfig(1_000);
         const worker = new BrowserWorker({
             ...config,
+            browser: { ...config.browser, type },
             controlPlane: { serverUrl: server.url, ...(pool && { pool }) },
         }, {
             controlPlane: new ControlPlaneClient(server.url),
@@ -270,8 +272,9 @@ for (const [name, pool, expected] of [
         await worker.shutdown(0);
 
         assert.equal(bodies.length, 1);
-        assert.equal('pool' in bodies[0]!, expected !== undefined);
-        assert.equal(bodies[0]?.pool, expected);
+        assert.equal('pool' in bodies[0]!, pool !== undefined);
+        assert.equal(bodies[0]?.pool, pool);
+        assert.equal(bodies[0]?.browser, 'chromium');
     });
 }
 
