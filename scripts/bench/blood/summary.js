@@ -19,6 +19,14 @@ assert.equal(rows.length, 534);
 assert.equal(counters.length, 6);
 assert.equal(batches.length, 528);
 
+const workers = new Map();
+for (const service of ['worker', 'worker-blood']) {
+  const samples = counters.filter(row => row.service === service);
+  assert.deepEqual(samples.map(row => row.run), runs);
+  assert.ok(samples.every(row => row.restarts === 0 && row.oomKills === 0 && row.peakBytes > 0 && row.cpuUs > 0));
+  workers.set(service, samples);
+}
+
 for (const batch of batches) {
   const { run, round, task, size, pool, ms, sessions } = batch;
   assert.ok(runs.includes(run) && tasks.includes(task) && sizes.includes(size));
@@ -78,10 +86,7 @@ for (const task of tasks) {
       `${median} [${q1},${q3}]`, differences.filter(d => d > 0).length, byRun.join(','));
   }
 }
-for (const service of ['worker', 'worker-blood']) {
-  const samples = counters.filter(row => row.service === service);
-  assert.deepEqual(samples.map(row => row.run), runs);
-  assert.ok(samples.every(row => row.restarts === 0 && row.oomKills === 0 && row.peakBytes > 0 && row.cpuUs > 0));
+for (const [service, samples] of workers) {
   console.log(service, 'peak MiB', samples.map(s => fixed(s.peakBytes / 2 ** 20)),
     'CPU seconds', samples.map(s => fixed(s.cpuUs / 1e6)));
 }

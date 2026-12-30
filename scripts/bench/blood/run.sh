@@ -26,9 +26,11 @@ for run in 1 2 3; do
     test "$restarts" = 0 || failed=1
     docker compose exec -T "$service" sh -ec '
       cd /sys/fs/cgroup
+      kills=$(grep "^oom_kill " memory.events | cut -d" " -f2)
       printf "{\"run\":%s,\"service\":\"%s\",\"restarts\":%s,\"peakBytes\":%s,\"cpuUs\":%s,\"oomKills\":%s}\n" \
-        "$1" "$2" "$3" "$(cat memory.peak)" "$(grep "^usage_usec " cpu.stat | cut -d" " -f2)" "$(grep "^oom_kill " memory.events | cut -d" " -f2)"
-    ' sh "$run" "$service" "$restarts"
+        "$1" "$2" "$3" "$(cat memory.peak)" "$(grep "^usage_usec " cpu.stat | cut -d" " -f2)" "$kills"
+      test "$kills" = 0
+    ' sh "$run" "$service" "$restarts" || failed=1
   done
   docker compose down -v >&2
 done
