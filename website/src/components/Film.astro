@@ -19,14 +19,10 @@ const { src, poster } = Astro.props;
     </button>
     <p class="error" role="alert" data-error hidden>The film did not load here. <a href={src}>Open it on GitHub</a>.</p>
   </div>
-  <figcaption>
-    <span>46 seconds, with sound. <a href={src}>Open the video file</a></span>
-    <span><slot /></span>
-  </figcaption>
   <p class="sr-only" id="film-text">
     A browser starts and stops for every session until 1,000 tasks have used 1,000 browsers.
     The code changes from launch to connect. One warm browser then serves many sessions, each in a clean context,
-    and is replaced after 50 sessions. The film ends with the warm browser reuse benchmark on this page.
+    and a fresh browser replaces it later. The film ends with the warm browser reuse benchmark on this page.
   </p>
 </figure>
 
@@ -47,7 +43,6 @@ const { src, poster } = Astro.props;
   button svg { fill: currentColor; }
   .error { position: absolute; inset: auto 0 0; padding: 14px 20px; color: #fff; background: #000; text-align: center; }
   .error[hidden] { display: none; }
-  figcaption { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 32px; margin-top: 14px; font-size: 16px; line-height: 1.5; }
   @media (max-width: 640px) {
     .screen { border-radius: 10px; }
     button { gap: 9px; padding: 13px 20px 13px 17px; font-size: 16px; }
@@ -67,9 +62,9 @@ const { src, poster } = Astro.props;
     };
     play.hidden = false;
     video.controls = false;
-    play.addEventListener('click', () => {
+    play.addEventListener('click', (event) => {
       video.controls = true;
-      video.focus();
+      if (event.detail === 0) video.focus();
       video.play().catch((reason: DOMException) => {
         if (reason.name !== 'AbortError') fail();
       });
