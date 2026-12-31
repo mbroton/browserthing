@@ -97,6 +97,16 @@ The README, server README, worker README, and OpenAPI document in the repository
 are the sources for the first set of guides. Check behavior against the release
 code when changing those guides.
 
+### Experimental Blood worker
+
+The [Blood download](public/downloads/docker-compose.blood.yaml) pins all
+BrowserThing images separately from `release.json`. To publish a new Blood
+worker, bump its tag in that file and the [setup guide](src/content/docs/docs/blood-browser-setup.md).
+The [workflow](../.github/workflows/worker-blood.yml) tests the demo on pull
+requests. On `main` it publishes the tested image when the download changes.
+It keeps existing tags and never updates `latest`. For the first release,
+make the package public in GitHub and rerun the public pull check.
+
 ## Publish
 
 `.github/workflows/website.yml` checks and builds pull requests. It deploys

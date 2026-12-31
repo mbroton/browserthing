@@ -70,6 +70,10 @@ export default defineConfig({
           { slug: 'docs/troubleshooting' },
           { slug: 'docs/upgrading' },
         ] },
+        { label: 'Experiments', items: [
+          { slug: 'docs/blood-browser' },
+          { slug: 'docs/blood-browser-setup', label: 'Set up Blood Browser' },
+        ] },
       ],
     }),
   ],

@@ -1,0 +1,110 @@
+name: Experimental Blood worker
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/worker-blood.yml
+      - website/public/downloads/docker-compose.blood.yaml
+      - worker/Dockerfile.blood
+      - worker/scripts/blood-demo.mjs
+  push:
+    branches: [main]
+    paths:
+      - website/public/downloads/docker-compose.blood.yaml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: worker-blood-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    outputs:
+      image: ${{ steps.stage.outputs.image }}
+    env:
+      COMPOSE_FILE: demo/docker-compose.blood.yaml
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Stage the visitor download
+        id: stage
+        run: |
+          mkdir demo
+          cp website/public/downloads/docker-compose.blood.yaml "$COMPOSE_FILE"
+          curl -fsSLo demo/seccomp_profile.json https://raw.githubusercontent.com/mbroton/browserthing/v0.10.3/worker/seccomp_profile.json
+          image=$(docker compose config --format json | jq -er '.services["worker-blood"].image')
+          [[ "$image" =~ ^ghcr\.io/mbroton/browserthing/worker-blood:[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+
+      - name: Build the experimental image
+        run: |
+          docker build --platform linux/amd64 -f worker/Dockerfile.blood \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            -t "${{ steps.stage.outputs.image }}" worker
+
+      - name: Run the example with both browsers
+        run: |
+          docker compose pull postgres server worker
+          docker compose up -d --wait --pull never --wait-timeout 90
+          docker compose exec -T worker-blood node blood-demo.mjs
+          docker compose logs worker-blood | grep -F 'blood-browser 0.1.13'
+          curl -fsS http://127.0.0.1:8080/v1/capacity | jq -e '[.browsers[].pool] | sort == ["blood", "default"]'
+
+      - if: failure()
+        run: docker compose logs --tail 50
+
+      - if: always()
+        run: docker compose down -v
+
+      - name: Save the tested image
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        run: docker save "${{ steps.stage.outputs.image }}" -o worker-blood.tar
+
+      - uses: actions/upload-artifact@v7
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        with:
+          name: worker-blood
+          path: worker-blood.tar
+          retention-days: 1
+
+  publish:
+    needs: smoke
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && github.repository == 'mbroton/browserthing'
+    runs-on: ubuntu-latest
+    permissions:
+      packages: write
+    env:
+      IMAGE: ${{ needs.smoke.outputs.image }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: worker-blood
+      - name: Publish the tested image
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          docker load -i worker-blood.tar
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          if docker manifest inspect "$IMAGE" > /dev/null 2> manifest-error; then
+            echo "Keeping the existing version of $IMAGE"
+          elif grep -Eiq 'no such manifest|manifest unknown|name unknown|not found' manifest-error; then
+            docker push "$IMAGE"
+          else
+            cat manifest-error >&2
+            exit 1
+          fi
+
+  public-pull:
+    needs: [smoke, publish]
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Verify the image is public
+        run: docker pull "${{ needs.smoke.outputs.image }}"

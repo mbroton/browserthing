@@ -1,15 +1,12 @@
 ---
 title: Set up Blood Browser with BrowserThing
-description: Start a separate Blood Browser worker, run a Playwright script and switch back to Chromium.
+description: Run the same Playwright task with Blood Browser and Chromium using Docker Compose. No local build or client installation is needed for the demo.
 ---
 
-Run the same Playwright script with Blood Browser and Chromium on one
-machine. BrowserThing keeps both browsers running. Add `?pool=blood` to
-the connection URL to select Blood. Leave it off to use Chromium.
-
-You can use any language that Playwright supports, including JavaScript,
-TypeScript, Python, Java and C#. If you already have a Playwright
-script, you can skip the JavaScript example in step 3.
+Try Blood Browser and Chromium side by side with Docker Compose. The demo
+runs a Playwright script inside a container. You can then connect your own
+script in any language Playwright supports, including JavaScript, TypeScript,
+Python, Java and C#.
 
 :::caution[Experimental. Use only pages you control.]
 Blood has [no security sandbox or independent security audit](https://github.com/context-dot-dev/blood-browser/blob/v0.1.13/SECURITY.md).
@@ -20,9 +17,31 @@ server and [services on the Docker host](https://docs.docker.com/engine/network/
 
 ## 1. Start the two workers
 
-You need Linux x86-64 with AVX2, Git, curl and Docker with Compose.
-Use a machine with port 8080 free. If you already run
-BrowserThing, leave that deployment alone and use a separate test machine.
+Use a Linux x86-64 machine with AVX2, Docker Compose, curl and port 8080
+free. Keep the experiment separate from any existing BrowserThing deployment.
+
+In an empty directory, download the Compose file and Chromium’s sandbox
+profile. Then start the service.
+
+```sh
+curl -fsSLO https://mbroton.github.io/browserthing/downloads/docker-compose.blood.yaml
+curl -fsSLO https://raw.githubusercontent.com/mbroton/browserthing/v0.10.3/worker/seccomp_profile.json
+docker compose -f docker-compose.blood.yaml up -d --wait
+```
+
+The example pairs BrowserThing 0.10.3 with the separate
+`ghcr.io/mbroton/browserthing/worker-blood:0.1.0` image. It includes
+Blood Browser 0.1.13. The standard worker image does not include Blood.
+
+The server listens on `127.0.0.1:8080` without authentication. Both workers
+use an internal Docker network and cannot fetch public sites.
+
+<details>
+<summary>Build from source if you cannot pull the Blood image</summary>
+
+Use these commands in a separate directory in place of step 1. You need Git.
+The [Blood build](https://github.com/mbroton/browserthing/blob/main/worker/Dockerfile.blood)
+checks the SHA-256 digests of the browser archive and its license notices.
 
 ```sh
 git clone https://github.com/mbroton/browserthing.git
@@ -30,94 +49,71 @@ cd browserthing
 docker compose -f docker-compose.blood.yaml up -d --build --wait
 ```
 
-The [experiment configuration](https://github.com/mbroton/browserthing/blob/main/docker-compose.blood.yaml)
-starts PostgreSQL, a server and two workers. The server listens on
-`127.0.0.1:8080` without authentication. The workers use an internal Docker
-network and cannot fetch public sites.
+</details>
 
-The standard worker image does not include Blood. The build downloads
-Blood 0.1.13 for the separate worker and checks the archive’s SHA-256 digest.
+## 2. Run the demo
 
-## 2. Check that Blood is ready
+```sh
+docker compose -f docker-compose.blood.yaml exec -T worker-blood node blood-demo.mjs
+```
+
+The script clicks a button on a local page and checks the result in each
+browser. You should see both lines.
+
+```text
+Blood Browser passed (6 × 7 = 42)
+Chromium passed (6 × 7 = 42)
+```
+
+<details>
+<summary>Check which workers are connected</summary>
 
 ```sh
 docker compose -f docker-compose.blood.yaml logs worker-blood
 curl -fsS http://127.0.0.1:8080/v1/capacity
 ```
 
-Look for `blood-browser 0.1.13` in the worker log. The capacity response should
-show a worker in the `blood` pool and one in the `default` pool.
+Look for `blood-browser 0.1.13` in the worker log. The capacity response
+should show one worker in the `blood` pool and one in the `default` pool.
 Both report `chromium` because both use Playwright’s Chromium connection
-protocol. If a pool is missing, wait a few seconds and check again.
+protocol.
 
-## 3. Run the JavaScript example
+</details>
 
-Only this example requires Node.js 20 or later and npm. From the
-repository root, install the matching Playwright client.
-
-```sh
-npm ci --prefix scripts/bench
-```
-
-Save this as `scripts/bench/try-blood.mjs`. It opens a page, clicks a
-button and checks the result without sending any requests to a website.
-
-```js
-import assert from 'node:assert/strict';
-import { chromium } from 'playwright';
-
-const browser = await chromium.connect('ws://127.0.0.1:8080/?pool=blood');
-try {
-  const page = await browser.newPage();
-  await page.setContent('<button onclick="this.textContent=6*7">Calculate</button>');
-  await page.click('button');
-  assert.equal(await page.textContent('button'), '42');
-  console.log('Calculation passed');
-} finally {
-  await browser.close();
-}
-```
-
-Run the script from the repository root.
-
-```sh
-node scripts/bench/try-blood.mjs
-```
-
-You should see `Calculation passed`. Remove `?pool=blood` from the URL
-and run the script again to check the same result with Chromium.
-
-## 4. Try your own task
+## 3. Try your own script
 
 Use [Playwright’s Chromium client](/browserthing/docs/connect/) in your
-language to connect to `ws://127.0.0.1:8080/?pool=blood`. If you already
-connect to BrowserThing, change the URL.
-The client and worker must use the same Playwright major and minor versions.
+language. The prebuilt workers require Playwright 1.65.x. Choose the
+browser with the WebSocket URL.
 
-To try a local page with the JavaScript example, save it as `page.html`
-where you run Node.js. Include any styles and scripts in the HTML. Replace the example’s
-`page.setContent()` line with these two lines and update the checks to
-match your page.
+| Browser | Connection URL |
+| --- | --- |
+| Blood Browser | `ws://127.0.0.1:8080/?pool=blood` |
+| Chromium | `ws://127.0.0.1:8080/` |
+
+For example, in JavaScript, replace `chromium.launch()` with this call.
 
 ```js
-const { readFile } = await import('node:fs/promises');
-await page.setContent(await readFile('page.html', 'utf8'));
+const browser = await chromium.connect('ws://127.0.0.1:8080/?pool=blood');
 ```
+
+To test a local page, use `page.setContent()` with self-contained HTML.
+The [demo script](https://github.com/mbroton/browserthing/blob/main/worker/scripts/blood-demo.mjs)
+shows how to run the same check in both browsers.
 
 ### Worker settings
 
-The [Blood image](https://github.com/mbroton/browserthing/blob/main/worker/Dockerfile.blood)
-sets `BROWSER_TYPE=blood` and `POOL=blood`. Keep Blood in a dedicated
-[worker pool](/browserthing/docs/scaling/#worker-pools). If that pool is
-busy, BrowserThing queues the request. It never falls back to the default pool.
-Any valid API key can select any pool.
+The Blood image sets `BROWSER_TYPE=blood` and `POOL=blood`. Keep Blood in
+a dedicated [worker pool](/browserthing/docs/scaling/#worker-pools). If that
+pool is busy, BrowserThing queues the request. It never falls back to the
+default pool. Any valid API key can select any pool.
 
 Keep `HEADLESS=true` and `BLOCK_PRIVATE_NETWORKS=false`. Leave `BROWSER_ARGS`
 unset. Blood cannot use Chromium’s private network guard.
 
-## 5. Stop the experiment
+## 4. Stop the experiment
 
-From the repository root, remove the test containers and their database.
+From the same directory, remove the test containers and their database.
 
 ```sh
 docker compose -f docker-compose.blood.yaml down -v
