@@ -1,0 +1,73 @@
+name: browserthing-blood-demo
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: pwd
+      POSTGRES_PASSWORD: pwd
+      POSTGRES_DB: pwd
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pwd -d pwd"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
+  server:
+    image: ghcr.io/mbroton/browserthing/server:0.10.3
+    networks: [default, browsers]
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      DATABASE_URL: postgres://pwd:pwd@postgres:5432/pwd?sslmode=disable
+      AUTH_DISABLED: "true"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    stop_grace_period: 60s
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O - http://127.0.0.1:8080/healthz >/dev/null"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
+  worker:
+    image: ghcr.io/mbroton/browserthing/worker:0.10.3
+    init: true
+    networks: [browsers]
+    cpus: 2
+    mem_limit: 1g
+    security_opt:
+      - seccomp=./seccomp_profile.json
+    shm_size: 1gb
+    stop_grace_period: 60s
+    environment:
+      SERVER_URL: http://server:8080
+      DRAIN_TIMEOUT: 30
+    depends_on:
+      server:
+        condition: service_healthy
+
+  worker-blood:
+    image: ghcr.io/mbroton/browserthing/worker-blood:0.1.0
+    init: true
+    networks: [browsers]
+    cpus: 2
+    mem_limit: 1g
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp
+    stop_grace_period: 60s
+    environment:
+      SERVER_URL: http://server:8080
+      DRAIN_TIMEOUT: 30
+    depends_on:
+      server:
+        condition: service_healthy
+
+networks:
+  browsers:
+    internal: true

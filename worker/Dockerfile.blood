@@ -4,6 +4,8 @@ RUN test "$(uname -m)" = x86_64 \
     && echo '9ea35971e51934b295c6e6e6606f6ca60de7f0338057a55712b70b9045dd4727  blood.gz' | sha256sum -c - \
     && gzip -dc blood.gz > blood-browser \
     && chmod 755 blood-browser
+RUN wget -q https://github.com/context-dot-dev/blood-browser/releases/download/v0.1.13/NOTICES.txt \
+    && echo '2ef435368d05f715096a22e47b72403b9463c4f77eb0a943deffbf5bb77ee3f6  NOTICES.txt' | sha256sum -c -
 
 FROM node:24-bookworm-slim
 WORKDIR /browser_server
@@ -11,8 +13,10 @@ COPY package.json package-lock.json ./
 RUN npm ci --omit=dev
 COPY --from=download /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY --from=download /blood-browser /usr/local/bin/blood-browser
+COPY --from=download /NOTICES.txt /usr/local/share/doc/blood-browser/NOTICES.txt
 COPY tsconfig.json ./
 COPY src/ ./src/
+COPY scripts/blood-demo.mjs ./
 ENV BROWSER_TYPE=blood POOL=blood
 USER node
 CMD ["node_modules/.bin/tsx", "src/index.ts"]
