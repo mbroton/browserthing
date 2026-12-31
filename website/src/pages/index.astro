@@ -111,7 +111,6 @@ try {
         <nav aria-label="Main">
           <a href={docs}>Docs</a>
           <a class="wide" href={`${docs}benchmarks/`}>Benchmarks</a>
-          <a class="wide" href="#blood">Blood Browser</a>
           <a href={repo}><Icon name="github" size="1.15rem" />GitHub</a>
         </nav>
       </div>
@@ -133,14 +132,14 @@ try {
           </div>
           <div class="actions">
             <a class="button primary" href="#quick-start">Quick start</a>
-            <a class="button" href="#blood">Blood Browser results</a>
+            <a class="button" href={repo}><Icon name="github" />View on GitHub</a>
           </div>
         </div>
       </div></section>
 
       <div class="film-row">
         <div class="wrap">
-          <Film src={film} poster={filmPoster.src}>The film shows warm browser reuse, not Blood Browser.</Film>
+          <Film src={film} poster={filmPoster.src} />
         </div>
       </div>
 
@@ -148,8 +147,8 @@ try {
         <div class="heading">
           <h2 id="how-title">Your task finds the browser already running</h2>
           <p>
-            By default, a worker runs five sessions at a time in one browser. After 50 sessions,
-            a new browser takes over while open sessions finish on the old one. You set both limits.
+            Many sessions share one warm browser, each in its own clean context. A fresh
+            browser takes over regularly, while open sessions finish on the old one.
           </p>
         </div>
         <Pool />
@@ -290,7 +289,7 @@ ws://127.0.0.1:8080/<b>?pool=blood</b></code></pre>
         </div>
         <ol>
           <li>
-            <div><h3>Start the service</h3><p>This starts the server, PostgreSQL, and one Chromium worker with five session slots.</p></div>
+            <div><h3>Start the service</h3><p>This starts the server, PostgreSQL, and a Chromium worker.</p></div>
             <Command code={start} lang="sh" label="Start the service" />
           </li>
           <li>

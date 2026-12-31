@@ -17,7 +17,7 @@ const second = Array.from({ length: lanes }, () => ({ sessions: lane(6), rest: '
   <div class="stage" aria-hidden="true">
     {[first, second].map((browser, i) => (
       <div class:list={['browser', i === 0 ? 'old' : 'new']}>
-        <p>{i === 0 ? 'Browser 1' : 'Browser 2'} <span>{i === 0 ? 'sessions 1 to 50' : 'from session 51'}</span></p>
+        <p>{i === 0 ? 'Warm browser' : 'Fresh browser takes over'}</p>
         <div class="body">
           <i class="boot" />
           <div class="lanes">
@@ -36,8 +36,8 @@ const second = Array.from({ length: lanes }, () => ({ sessions: lane(6), rest: '
     <span class="key"><i class="boot" />Browser start</span>
     <span class="key"><i class="session" />One session, one clean context</span>
     <span class="sr-only">
-      Timeline of one worker. The first browser starts once and serves 50 sessions, five at a time.
-      A second browser starts and takes session 51 while the last sessions finish on the first browser.
+      Timeline of one worker. A browser starts once and serves many sessions. Then a fresh browser
+      starts and takes new sessions while the last sessions finish on the old one.
     </span>
   </figcaption>
 </figure>
@@ -49,7 +49,6 @@ const second = Array.from({ length: lanes }, () => ({ sessions: lane(6), rest: '
   .old { width: 69%; }
   .new { width: 40%; margin-left: 62%; }
   .browser p { margin-bottom: 8px; color: var(--ink); font-size: 16px; font-weight: 700; line-height: 1.3; white-space: nowrap; }
-  .browser p span { margin-left: 4px; color: var(--muted); font-weight: 450; }
   .body { display: flex; gap: 4px; padding: 6px; background: var(--ink); border-radius: 8px; }
   :global(:root[data-theme='dark']) .body { background: #000; }
   .new .body { border-radius: 8px 0 0 8px; }
