@@ -1,72 +1,117 @@
+<p align="center">
+  <img src="website/public/browserthing-icon.svg" alt="BrowserThing" width="44" height="44" />
+</p>
+
 <h1 align="center">BrowserThing</h1>
 
 <p align="center">
-  <strong>Use Playwright in your app. Run browsers elsewhere.</strong><br/>
-  A self-hosted browser pool for <a href="https://playwright.dev/">Playwright</a> applications. Reuse running browsers for short tasks, with session cleanup and configurable browser recycling.
+  <strong>Stop launching a browser for every Playwright task.</strong><br/>
+  A self-hosted browser pool for <a href="https://playwright.dev/">Playwright</a>. Keep browsers warm on separate workers, give every session a clean context, and recycle browsers automatically.
 </p>
 
 <p align="center">
   <a href="https://github.com/mbroton/browserthing/actions/workflows/ci.yml"><img src="https://github.com/mbroton/browserthing/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/github/license/mbroton/browserthing?color=blue" alt="License"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/mbroton/browserthing?color=blue" alt="Apache-2.0 License"></a>
 </p>
+
+<p align="center">
+  <a href="https://mbroton.github.io/browserthing/">Website</a> &nbsp;&middot;&nbsp;
+  <a href="https://mbroton.github.io/browserthing/docs/">Docs</a> &nbsp;&middot;&nbsp;
+  <a href="#quick-start">Quick Start</a> &nbsp;&middot;&nbsp;
+  <a href="#benchmarks">Benchmarks</a> &nbsp;&middot;&nbsp;
+  <a href="#experimental-blood-browser-vs-chromium">Blood Browser Experiment</a>
+</p>
+
+<br/>
+
+https://github.com/user-attachments/assets/085562e2-127d-4206-a24e-a3ca8cee7dd4
 
 ---
 
-[Website](https://mbroton.github.io/browserthing/) ·
-[Documentation](https://mbroton.github.io/browserthing/docs/)
+Keep your Playwright code in your application. One line changes:
 
-BrowserThing was built for applications that run many short browser tasks.
-Starting a new browser for every task adds time and CPU use. Keeping the same
-browser running indefinitely can let memory use grow or leave it in a bad state.
-BrowserThing reuses running browsers across tasks and replaces them after a
-configurable number of sessions.
-
-Write normal Playwright code in your application and connect through one
-WebSocket endpoint. BrowserThing selects an available worker and cleans up each
-session when its connection closes. Your team deploys and updates the service.
-
-Run workers on separate machines to keep browser CPU and memory use off your
-application servers. Add workers when you need more browser capacity.
-
-```text
-Your application                 BrowserThing
-Playwright commands ---------->  Browser workers
-Results             <----------  Browsers stay running
+```diff
+- const browser = await chromium.launch();
++ const browser = await chromium.connect('ws://localhost:8080');
 ```
 
-The pool is built for your own applications and trusted clients. Browser contexts
-separate cookies and storage, but sessions share a browser process on each worker.
-See the [security boundary](#security-boundary).
+Short browser jobs — screenshots, PDFs, link previews, scraping, agent checks — pay a heavy CPU and latency tax when every task launches a fresh browser. Keeping one browser alive forever has the opposite problem: memory grows and state drifts.
 
-BrowserThing was previously named `playwright-distributed`.
-For existing installations, see [upgrading after the rename](#upgrading-after-the-rename).
+**BrowserThing** sits in the middle. Workers keep Chromium, Firefox, or WebKit warm on separate machines, serve concurrent sessions in isolated browser contexts, clean up when connections close, and transparently replace each browser after a configurable number of sessions (`50` by default). Need more capacity or a different browser setup? Add workers or route traffic to a dedicated [worker pool](https://mbroton.github.io/browserthing/docs/scaling/#worker-pools) with `?pool=<name>`.
+
+## Why a pool
+
+- **Standard Playwright, any language.** Connect from Node.js, Python, Java, or .NET over one WebSocket endpoint. Supports Chromium, Firefox, and WebKit.
+- **Warm browsers, clean contexts.** Skip cold browser startup on every task while keeping cookies and storage separated per session.
+- **Zero-downtime browser recycling.** After `MAX_LIFETIME_SESSIONS` (default `50`), a worker starts a fresh browser for new sessions while open sessions finish on the old one.
+- **Version-matched routing & queuing.** Clients automatically route to workers matching their Playwright `major.minor` version, and wait in an admission queue instead of failing during spikes.
+- **Keep browsers off app servers.** Run workers on separate hosts and scale them independently. Self-hosted under Apache-2.0.
+
+See [Compare with your own setup](https://mbroton.github.io/browserthing/docs/own-setup/) if you are weighing BrowserThing against an in-process pool or raw `launchServer()` containers.
+
+## Benchmarks
+
+Two separate measurements — browser reuse (shown in the film) and an experimental engine swap:
+
+### Warm browser reuse vs. new browser per connection *(shown in the film)*
+
+On an AWS `m8i.xlarge` (4 vCPUs, 16 GB), reusing a warm browser on one BrowserThing worker vs. launching a new browser per connection on Browserless `2.56.0` (session reuse not enabled) for a short page-read task:
+
+| Measurement | BrowserThing | Browserless `2.56.0` |
+| --- | ---: | ---: |
+| Get a browser, open a page, read it | **51 ms** | 217 ms |
+| CPU time per task | **0.09 s** | 0.70 s |
+| 1,000 tasks, 5 at a time | **26 s** | 154 s |
+
+Real pages add network and rendering time; see the [full benchmark methodology](https://mbroton.github.io/browserthing/docs/benchmarks/) or measure your own workload with [`scripts/bench/`](scripts/bench/README.md).
+
+### Experimental: Blood Browser vs. Chromium
+
+Using BrowserThing's worker pools (`?pool=blood`), we ran the same Playwright scripts against warm Chromium and experimental [Blood Browser](https://github.com/context-dot-dev/blood-browser) (`v0.1.13`) workers across four local tasks on one machine:
+
+- **35–65% less elapsed time** with five parallel sessions (14–51% for single sessions; all 240 alternating pairs passed).
+- **66% less CPU time** and **38% less peak memory** across full worker runs.
+
+Blood is promising for short JavaScript jobs on pages you control; keep **Chromium** whenever output must match what Chrome users see (public demo tests were mixed).
+
+> [!CAUTION]
+> **Trusted pages only.** Blood Browser `v0.1.13` has [no security sandbox or independent security audit](https://github.com/context-dot-dev/blood-browser/blob/v0.1.13/SECURITY.md). Run it only with trusted scripts and pages on a disposable machine without secrets.
+
+See the [full Blood Browser results](https://mbroton.github.io/browserthing/docs/blood-browser/), inspect the [raw data](https://github.com/mbroton/browserthing/tree/1add7a74a5dc00615b8a1aa10a8f0632c8e83db2/scripts/bench/blood), or [try the side-by-side Docker demo](#try-the-blood-browser-experiment-optional) below.
 
 ## Quick start
 
-You need Docker with the Compose plugin, `curl`, and Node.js 20 or later.
+Requires Docker with the Compose plugin, `curl`, and Node.js 20+.
 
-**1. Start the service** — the server, PostgreSQL, and one Chromium worker.
-The server refuses requests until an API key exists, so create one and give it
-to the worker:
+### 1. Start the service
 
 ```bash
-curl -LO https://raw.githubusercontent.com/mbroton/browserthing/main/docker-compose.yaml
-curl --create-dirs -o worker/seccomp_profile.json https://raw.githubusercontent.com/mbroton/browserthing/main/worker/seccomp_profile.json
+# Download the Compose file and Chromium's seccomp profile
+curl -fsSLO https://raw.githubusercontent.com/mbroton/browserthing/main/docker-compose.yaml
+curl -fsSL --create-dirs -o worker/seccomp_profile.json \
+  https://raw.githubusercontent.com/mbroton/browserthing/main/worker/seccomp_profile.json
+
+# Start the server and create your first API key (required before workers/clients connect)
 docker compose up -d --wait server
 export BROWSERTHING_API_KEY=$(docker compose exec -T server server apikey create --name quickstart)
+
+# Hand the key to the worker and bring up the full stack
 echo "WORKER_API_KEY=$BROWSERTHING_API_KEY" >> .env
 docker compose up -d
 ```
 
-**2. Install the Playwright client.** The current release uses Playwright `1.65.2`:
+### 2. Install Playwright
+
+Release `v0.10.3` runs Playwright **`1.65.2`** (client and worker `major.minor` versions must match):
 
 ```bash
-npm init -y
+npm init -y && npm pkg set type=module
 npm install playwright@1.65.2
 ```
 
-**3. Run a browser task.** Save this as `browser-task.mjs`. This example saves
-a screenshot. Replace the task with the browser actions your application needs:
+### 3. Run a task
+
+Save as `screenshot.js` and run `node screenshot.js` in the same shell:
 
 ```js
 import { chromium } from 'playwright';
@@ -84,236 +129,158 @@ try {
 }
 ```
 
-Run the example in the same shell, which has `BROWSERTHING_API_KEY` set:
+`preview.png` is saved locally while the browser runs on the worker. Scale capacity anytime (default `MAX_SLOTS=5` sessions per worker):
 
 ```bash
-node browser-task.mjs
+docker compose up -d --scale worker=5    # 25 concurrent session slots
 ```
 
-The client saves `preview.png` locally. BrowserThing releases the session's
-resources when the connection closes, so the browser can serve the next task.
-This local setup runs workers on your machine. Use
-[separate worker hosts](worker/README.md#scaling-beyond-one-machine) to move
-browser resource use off your application server.
+<details>
+<summary>More client examples: Python, Firefox / WebKit / pools, and REST API</summary>
 
-> Your client's Playwright `major.minor` version must match a registered
-> worker's version — the server routes each client to a version-matched
-> worker.
-
-When you need more browser capacity, add workers. Each
-serves up to `MAX_SLOTS` (default 5,
-[how to tune it](worker/README.md)) concurrent sessions:
+#### Python
 
 ```bash
-docker compose up -d --scale worker=5    # 25 session slots
+python -m pip install playwright==1.65.2
 ```
-
-For Firefox or WebKit, add a worker service with `BROWSER_TYPE=firefox` or
-`BROWSER_TYPE=webkit` (copy the `worker` service in the compose file; see
-`docker-compose.local.yaml` in the repository for a three-browser stack) and
-connect with `firefox.connect('ws://host:8080/?browser=firefox')`.
-
-## What you get
-
-- **Playwright in your application.** Use the usual API from Node.js, Python,
-  Java, or .NET through one endpoint. Workers support Chromium, Firefox, and WebKit.
-- **Browsers ready between tasks.** Reuse running browsers to avoid launching
-  a browser for every task.
-- **Separate browser capacity.** Run workers on their own hosts and add capacity
-  without adding application instances.
-- **Browser management in one service.** Workers handle session cleanup and
-  browser recycling. Applications close their connections when work is done.
-- **Your infrastructure.** Deploy the service on your own machines under the
-  Apache-2.0 license.
-
-## One browser service for your applications
-
-Keep the steps of each browser task in your application code. Use Playwright to
-navigate pages, interact with them, and use the results in your application.
-Connect when a task needs a browser and close the connection when it finishes.
-BrowserThing selects a worker and handles browser startup, cleanup, and recycling.
-
-Several applications can share the same internal service. Browser capacity and
-updates are managed in one place, separate from each application's code. To give
-an application its own workers, use a
-[worker pool](https://mbroton.github.io/browserthing/docs/scaling/#worker-pools).
-
-## Warm browsers vs a browser per session
-
-Browser startup adds time and CPU use to short tasks. BrowserThing keeps browsers
-running between connections. In this benchmark, each task opened and closed a
-Playwright connection, and Browserless 2.56.0 launched a new browser process for
-each connection. The comparison used an AWS `m8i.xlarge` (4 vCPUs, 16 GB), the
-same Playwright version, one BrowserThing worker, and one Browserless node:
-
-| | BrowserThing | Browserless |
-|---|---|---|
-| Get a browser, open a page, read it | **51 ms** | 217 ms |
-| CPU used per task | **0.09 s** | 0.70 s |
-| 1,000 such tasks, 5 at a time | **26 s** | 154 s |
-
-These results measure a short page-read task.
-They show the overhead saved when tasks open and close connections frequently.
-Browserless also supports session reuse, which this benchmark did not use. See
-[benchmark details](https://mbroton.github.io/browserthing/docs/benchmarks/).
-Measure your own pages to estimate the benefit for your application.
-
-Sessions use separate browser contexts for cookies and storage, but share the
-browser process on each worker:
-
-- Browser contexts do not provide a separate operating system boundary for each
-  session. See [Security boundary](#security-boundary).
-- Browser command-line flags are set when the worker starts, with
-  `BROWSER_ARGS`, so one session cannot bring its own — say, a browser
-  extension — the way a freshly-launched browser can. Per-session proxy,
-  locale, viewport, and cookies work as usual via contexts.
-- If the shared browser crashes, all sessions on that worker end with it.
-  BrowserThing restores capacity; your application decides whether to retry
-  the task.
-
-## Architecture
-
-```mermaid
-flowchart TD
-    Client[(Your application: Playwright code)] -->|WebSocket| Server
-
-    subgraph BrowserThing
-        direction LR
-
-        Server -->|sessions, workers, API keys| PostgreSQL[(PostgreSQL)]
-        Server <-->|WebSocket relay| workerGroup
-        workerGroup -->|register / heartbeat, HTTP| Server
-
-        subgraph workerGroup [Workers]
-            direction LR
-            Worker1(Worker)
-            Worker2(Worker)
-            WorkerN(...)
-        end
-    end
-```
-
-- **The server** is a single Go binary: it authenticates clients, picks a
-  worker, relays the WebSocket bytes, and exposes a REST API for sessions,
-  workers, and capacity.
-- **Workers** are containers built on the official Playwright image. Each
-  keeps one browser running and serves up to `MAX_SLOTS` concurrent
-  sessions; every session creates its own isolated contexts on that browser.
-- **PostgreSQL** holds all durable state: sessions, workers, and API keys
-  are rows. Sessions of dead workers are closed out automatically, so
-  capacity recovers without intervention.
-- **Recycling**: after a configurable number of sessions, a worker replaces
-  its browser without restarting the container. New sessions go to the new
-  browser at once, and open sessions finish on the old one. Sessions still
-  open on the old browser after `DRAIN_TIMEOUT` are closed. Selection
-  concentrates load on the longest-serving worker, so recycles tend to
-  happen one worker at a time.
-
-## Production deployment
-
-Run the server, PostgreSQL, and workers as independent services (Docker or
-Kubernetes):
-
-- **Networking**: workers → server (HTTP: register, heartbeat), server →
-  workers (WebSocket dial), server → PostgreSQL.
-- **Exposure**: keep PostgreSQL and workers private; expose only the server.
-- **Authentication**: every request except health checks needs an API key.
-  A server with zero keys refuses requests and logs how to create one
-  (`docker compose exec server server apikey create --name <name>`). Give a
-  key to every worker (`WORKER_API_KEY`) and client
-  (`chromium.connect('ws://host:8080/?token=pwd_...')`). `AUTH_DISABLED=true`
-  turns authentication off for local development only.
-- **Scaling**: add or remove worker containers freely; each registers itself
-  and starts serving. Workers can run on other machines — see
-  [scaling beyond one machine](worker/README.md#scaling-beyond-one-machine).
-
-See [`server/README.md`](server/README.md) for the full configuration and
-API reference.
-
-### Upgrading after the rename
-
-The container image paths are now
-`ghcr.io/mbroton/browserthing/server` and
-`ghcr.io/mbroton/browserthing/worker`. Existing images under
-`ghcr.io/mbroton/playwright-distributed/` remain available, but new releases
-use only the `browserthing` paths. Update your image references to receive
-future releases.
-
-Keep your existing `.env` file and Compose project name when upgrading.
-If you rename the deployment directory, first find the existing project name
-with `docker compose ls`, then set `COMPOSE_PROJECT_NAME=<existing-name>` in
-`.env`. This keeps Compose connected to the existing PostgreSQL volume.
-
-The rename does not change the database name or user (`pwd`), API key format
-(`pwd_...`), or worker session header (`x-pwd-session-id`). Existing keys and
-server/worker connections remain compatible. Client and worker Playwright
-versions must still match as described in the quick start.
-
-### Security boundary
-
-BrowserThing is built for applications you trust. It trusts every authenticated
-client. Standard workers can visit untrusted pages. The standard Compose
-files bind the server to `127.0.0.1`, keep PostgreSQL and workers on a private
-network, and run workers as a non-root user with Playwright's seccomp profile.
-
-An API key grants full browser and control-plane access, and authentication
-does not encrypt plain `http://`/`ws://` traffic — put the server behind a
-TLS reverse proxy, VPN, or private network. Containers are hardening, not a
-strong isolation boundary against hostile tenants or browser exploits; use
-dedicated VMs where that boundary is required. See
-[Playwright's Docker security guidance](https://playwright.dev/docs/docker).
-
-## Usage examples
-
-### Python
 
 ```python
-from playwright.async_api import async_playwright
 import asyncio
 import os
+from playwright.async_api import async_playwright
 
 async def main():
     async with async_playwright() as p:
         browser = await p.chromium.connect(
-            'ws://localhost:8080',
-            headers={'Authorization': f"Bearer {os.environ['BROWSERTHING_API_KEY']}"},
+            "ws://localhost:8080",
+            headers={"Authorization": f"Bearer {os.environ['BROWSERTHING_API_KEY']}"},
         )
         try:
             context = await browser.new_context()
             page = await context.new_page()
-            await page.goto('https://example.com')
-            await page.screenshot(path='preview.png', full_page=True)
+            await page.goto("https://example.com")
+            await page.screenshot(path="preview.png", full_page=True)
         finally:
             await browser.close()
 
 asyncio.run(main())
 ```
 
-### Sessions over REST
+#### Firefox, WebKit, and worker pools
 
-Create a session through the API to get an ID you can inspect, connect to,
-and terminate:
+Run a worker with `BROWSER_TYPE=firefox` or `BROWSER_TYPE=webkit` (see [`docker-compose.local.yaml`](docker-compose.local.yaml) for a three-browser stack) or isolate a workload with `POOL=<name>`:
+
+```js
+import { chromium, firefox } from 'playwright';
+
+// Select browser type
+const ff = await firefox.connect('ws://localhost:8080/?browser=firefox', {
+  headers: { Authorization: `Bearer ${process.env.BROWSERTHING_API_KEY}` },
+});
+
+// Select a dedicated worker pool (exact match, no fallback)
+const longJob = await chromium.connect('ws://localhost:8080/?pool=long', {
+  headers: { Authorization: `Bearer ${process.env.BROWSERTHING_API_KEY}` },
+});
+```
+
+#### REST control plane
 
 ```bash
 AUTH="Authorization: Bearer $BROWSERTHING_API_KEY"
-curl -s -H "$AUTH" localhost:8080/v1/capacity               # slots and queue depth
-curl -s -H "$AUTH" localhost:8080/v1/workers                # the whole grid
 
-# Create a session, then connect to it by ID:
-curl -s -H "$AUTH" -X POST localhost:8080/v1/sessions \
+curl -fsS -H "$AUTH" http://localhost:8080/v1/capacity   # slots per pool/browser and queue depth
+curl -fsS -H "$AUTH" http://localhost:8080/v1/workers    # registered workers
+
+# Reserve a session and attach by ID at ws://localhost:8080/sessions/<id>
+curl -fsS -H "$AUTH" -X POST http://localhost:8080/v1/sessions \
   -H 'Content-Type: application/json' \
   -d '{"browser": "chromium", "playwright_version": "1.65.2"}'
-# -> { "id": "..." }  connect to ws://localhost:8080/sessions/<id> with the same key
 
-curl -s -H "$AUTH" localhost:8080/v1/sessions/<id>          # inspect it
-curl -s -H "$AUTH" -X DELETE localhost:8080/v1/sessions/<id>   # terminate it, even mid-use
+curl -fsS -H "$AUTH" http://localhost:8080/v1/sessions/<id>           # inspect
+curl -fsS -H "$AUTH" -X DELETE http://localhost:8080/v1/sessions/<id> # terminate
 ```
 
-## Contributing
+See the full [API reference](https://mbroton.github.io/browserthing/docs/api/) and [`server/openapi.yaml`](server/openapi.yaml).
 
-Bugs and ideas are welcome — open an issue. Code changes should start as an
-issue too, so the approach is agreed on before anyone writes it.
+</details>
 
-## License
+## Try the Blood Browser experiment *(optional)*
 
-[Apache-2.0](LICENSE).
+Test Blood Browser (`v0.1.13`) and Chromium side by side in Docker without building from source or installing Playwright locally.
+
+> [!CAUTION]
+> Requires Linux x86-64 with AVX2 and port `8080` free. Run in an empty directory separate from any existing BrowserThing deployment, on a disposable machine without secrets. This demo runs without auth on `127.0.0.1:8080` on an internal Docker network (workers cannot fetch public sites). Only run trusted scripts and trusted pages.
+
+```bash
+mkdir blood-demo && cd blood-demo
+curl -fsSLO https://mbroton.github.io/browserthing/downloads/docker-compose.blood.yaml
+curl -fsSLO https://raw.githubusercontent.com/mbroton/browserthing/v0.10.3/worker/seccomp_profile.json
+docker compose -f docker-compose.blood.yaml up -d --wait
+docker compose -f docker-compose.blood.yaml exec -T worker-blood node blood-demo.mjs
+```
+
+Expected output:
+
+```text
+Blood Browser passed (6 × 7 = 42)
+Chromium passed (6 × 7 = 42)
+```
+
+Connect your own Playwright `1.65.x` script to either engine by swapping the URL (`ws://127.0.0.1:8080/?pool=blood` vs. `ws://127.0.0.1:8080/`), then clean up with `docker compose -f docker-compose.blood.yaml down -v`. See the [Blood Browser setup guide](https://mbroton.github.io/browserthing/docs/blood-browser-setup/) for source builds and worker settings.
+
+## Architecture
+
+```mermaid
+flowchart TD
+    Client[("Your application: Playwright code")] -->|WebSocket| Server
+
+    subgraph BrowserThing
+        direction LR
+        Server["Go control-plane server"] -->|"sessions, workers, API keys"| PostgreSQL[("PostgreSQL")]
+        Server <-->|"WebSocket relay"| Workers
+        Workers -->|"register / heartbeat (HTTP)"| Server
+
+        subgraph Workers ["Worker pools"]
+            direction LR
+            W1("Chromium worker")
+            W2("Firefox / WebKit")
+            W3("Dedicated pool")
+        end
+    end
+```
+
+- **Server (`server/`):** Single Go binary that authenticates API keys, matches clients to workers by pool, browser, and Playwright `major.minor` version, queues excess requests (`MAX_QUEUE_SIZE=100`, `QUEUE_WAIT_TIMEOUT=30s` per replica), relays WebSocket traffic, and serves the REST API.
+- **Workers (`worker/`):** Containers built on the official Playwright image. Each runs one warm browser serving up to `MAX_SLOTS` (default `5`) concurrent sessions in separate browser contexts.
+- **Recycling:** After `MAX_LIFETIME_SESSIONS` (default `50`), a worker launches a replacement browser in place without restarting the container. New sessions route to the new browser immediately while open sessions drain on the old one (up to `DRAIN_TIMEOUT`: `30s` in Compose, `300s` standalone). Scheduling packs longer-serving workers first so recycles stagger across the fleet.
+- **PostgreSQL:** Holds durable state for workers, sessions, and API-key hashes. Dead workers and expired sessions are cleaned up automatically so capacity recovers without manual intervention.
+
+Read the full [Architecture guide](https://mbroton.github.io/browserthing/docs/architecture/).
+
+## Security boundary & limitations
+
+BrowserThing is built for **your own applications and trusted clients**:
+
+- **Trusted clients & transport:** Every valid API key has full access across all pools and sessions. Put the server behind TLS (`https://`/`wss://`) or a private network, and keep PostgreSQL and workers private.
+- **Shared browser per worker:** Contexts isolate cookies and storage, not OS processes — `BROWSER_ARGS` apply to the whole worker, and a browser crash ends active sessions on that worker. Use dedicated VMs for hostile-tenant isolation.
+- **Untrusted pages:** Standard Chromium workers can set `BLOCK_PRIVATE_NETWORKS=true` to block private, loopback, and metadata IPs (Chromium only; pair with network policies for high-risk workloads).
+- **Relay & experimental Blood workers:** Traffic flows through the server for each session's lifetime (a server outage drops active connections). Blood workers have no security sandbox or audit and must only run trusted pages.
+
+See the [Security guide](https://mbroton.github.io/browserthing/docs/security/) and [Playwright's Docker security guidance](https://playwright.dev/docs/docker) for details.
+
+## Deployment & documentation
+
+| Topic | Guide |
+| --- | --- |
+| Full documentation | [mbroton.github.io/browserthing/docs](https://mbroton.github.io/browserthing/docs/) |
+| Production deployment (TLS, Postgres, keys) | [Deployment guide](https://mbroton.github.io/browserthing/docs/deployment/) |
+| Multi-host scaling, `MAX_SLOTS`, worker pools | [Scaling guide](https://mbroton.github.io/browserthing/docs/scaling/) · [`worker/README.md`](worker/README.md) |
+| Server & worker configuration | [Configuration reference](https://mbroton.github.io/browserthing/docs/configuration/) · [`server/README.md`](server/README.md) |
+| REST API & WebSocket routes | [API reference](https://mbroton.github.io/browserthing/docs/api/) · [`server/openapi.yaml`](server/openapi.yaml) |
+| Troubleshooting & upgrades | [Troubleshooting](https://mbroton.github.io/browserthing/docs/troubleshooting/) · [Upgrading](https://mbroton.github.io/browserthing/docs/upgrading/) |
+
+## Contributing & license
+
+Bug reports and ideas are welcome — open an [issue](https://github.com/mbroton/browserthing/issues). For code changes, please start with an issue so we can align on the approach first.
+
+Licensed under [Apache-2.0](LICENSE).
