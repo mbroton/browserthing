@@ -36,7 +36,10 @@ requests. External sites are not fetched during the build.
 
 ```text
 src/pages/index.astro          Landing page
-src/components/Pool.astro      Landing page animation of the browser pool
+src/components/Pool.astro      Landing page timeline of one worker
+src/components/Film.astro      Landing page film, hosted on GitHub
+src/components/Race.astro      Landing page browser reuse comparison
+src/components/Command.astro   Landing page code blocks with a copy button
 src/components/Icon.astro      Landing page icons, copied from the Starlight icon set
 src/styles/landing.css         Landing page styles
 src/styles/docs.css            Starlight theme colors and fonts
@@ -49,7 +52,7 @@ docs use paths starting with `/browserthing/`, such as
 `[configuration](/browserthing/docs/configuration/#worker)`. These paths work in
 both HTML and exported Markdown. Add docs pages to the sidebar in `astro.config.mjs`.
 
-The product message is **Use Playwright in your app. Run browsers elsewhere.**
+The product message is **Stop launching a browser for every Playwright task.**
 Lead with why the pool exists: applications with many short browser tasks pay
 repeated startup costs, while browsers kept alive indefinitely can use more
 memory or become unstable. BrowserThing reuses running browsers, cleans up

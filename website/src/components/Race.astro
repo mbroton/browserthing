@@ -1,0 +1,129 @@
+---
+interface Props {
+  tasks: number;
+  fast: number;
+  slow: number;
+}
+
+const { tasks, fast, slow } = Astro.props;
+const columns = 50;
+const rows = tasks / columns;
+const cell = 10;
+const width = columns * cell;
+const height = rows * cell;
+
+const runs = [
+  { id: 'fast', name: 'BrowserThing', how: 'Reuses one warm browser', seconds: fast },
+  { id: 'slow', name: 'Browserless 2.56.0', how: 'New browser each time', seconds: slow },
+];
+const doneAt = (seconds: number) => Math.min(tasks, Math.round((tasks * fast) / seconds));
+const format = (n: number) => n.toLocaleString('en-US');
+---
+
+<div class="race" data-race data-tasks={tasks} data-columns={columns} data-cell={cell} data-snapshot={fast}>
+  <div class="fields">
+    {runs.map((run) => {
+      const done = doneAt(run.seconds);
+      const full = Math.floor(done / columns);
+      return (
+        <div class={`run ${run.id}`} data-run data-seconds={run.seconds}>
+          <div class="head">
+            <div>
+              <h3>{run.name}</h3>
+              <p>{run.how}</p>
+            </div>
+            <p class="total">{run.seconds} s</p>
+          </div>
+          <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={`${run.name} finished 1,000 tasks in ${run.seconds} seconds`}>
+            <defs>
+              <pattern id={`${run.id}-off`} width={cell} height={cell} patternUnits="userSpaceOnUse"><rect class="off" x="1" y="1" width="8" height="8" rx="1.5" /></pattern>
+              <pattern id={`${run.id}-on`} width={cell} height={cell} patternUnits="userSpaceOnUse"><rect class="on" x="1" y="1" width="8" height="8" rx="1.5" /></pattern>
+            </defs>
+            <rect width={width} height={height} fill={`url(#${run.id}-off)`} />
+            <rect data-full width={width} height={full * cell} fill={`url(#${run.id}-on)`} />
+            <rect data-part y={full * cell} width={(done % columns) * cell} height={cell} fill={`url(#${run.id}-on)`} />
+          </svg>
+          <p class="count"><span data-count>{format(done)}</span> of {format(tasks)} tasks</p>
+        </div>
+      );
+    })}
+  </div>
+  <div class="control">
+    <button class="button" type="button" data-toggle hidden>Run in real time</button>
+    <p>After <span data-clock>{fast}</span> s, if each system works at an even pace.</p>
+  </div>
+</div>
+
+<style>
+  .fields { display: grid; grid-template-columns: 1fr 1fr; gap: 64px; }
+  .run { min-width: 0; }
+  .head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 14px; }
+  h3 { font-size: 18px; font-weight: 700; }
+  .head div p { color: var(--muted); font-size: 16px; line-height: 1.4; }
+  .total { color: var(--ink); font-size: clamp(2.75rem, 6vw, 4.75rem); font-weight: 850; line-height: .85; letter-spacing: -.045em; white-space: nowrap; }
+  svg { display: block; width: 100%; height: auto; }
+  .off { fill: var(--line); }
+  .on { fill: var(--field-line); }
+  .slow .on { fill: var(--ink); }
+  .count { margin-top: 12px; color: var(--text); font-size: 16px; }
+  .control { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; margin-top: 24px; }
+  .control p { color: var(--muted); font-size: 16px; }
+  @media (max-width: 760px) {
+    .fields { grid-template-columns: 1fr; gap: 36px; }
+  }
+</style>
+
+<script>
+  for (const race of document.querySelectorAll<HTMLElement>('[data-race]')) {
+    const tasks = Number(race.dataset.tasks);
+    const columns = Number(race.dataset.columns);
+    const cell = Number(race.dataset.cell);
+    const snapshot = Number(race.dataset.snapshot);
+    const clock = race.querySelector<HTMLElement>('[data-clock]')!;
+    const toggle = race.querySelector<HTMLButtonElement>('[data-toggle]')!;
+    const runs = [...race.querySelectorAll<HTMLElement>('[data-run]')].map((run) => ({
+      seconds: Number(run.dataset.seconds),
+      full: run.querySelector('[data-full]')!,
+      part: run.querySelector('[data-part]')!,
+      count: run.querySelector<HTMLElement>('[data-count]')!,
+    }));
+    const end = Math.max(...runs.map((run) => run.seconds));
+    let frame = 0;
+
+    const draw = (seconds: number, round = Math.floor) => {
+      for (const run of runs) {
+        const done = Math.min(tasks, round((tasks * seconds) / run.seconds));
+        const rows = Math.floor(done / columns);
+        run.full.setAttribute('height', String(rows * cell));
+        run.part.setAttribute('y', String(rows * cell));
+        run.part.setAttribute('width', String((done % columns) * cell));
+        run.count.textContent = done.toLocaleString('en-US');
+      }
+      clock.textContent = String(Math.floor(seconds));
+    };
+
+    const stop = () => {
+      cancelAnimationFrame(frame);
+      frame = 0;
+      toggle.textContent = 'Run in real time';
+    };
+
+    toggle.hidden = false;
+    toggle.addEventListener('click', () => {
+      if (frame) {
+        stop();
+        draw(snapshot, Math.round);
+        return;
+      }
+      toggle.textContent = `Back to ${snapshot} s`;
+      const start = performance.now();
+      const tick = (now: number) => {
+        const seconds = Math.min(end, Math.max(0, now - start) / 1000);
+        draw(seconds);
+        if (seconds < end) frame = requestAnimationFrame(tick);
+        else stop();
+      };
+      frame = requestAnimationFrame(tick);
+    });
+  }
+</script>

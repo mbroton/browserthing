@@ -1,0 +1,84 @@
+---
+interface Props {
+  src: string;
+  poster: string;
+}
+
+const { src, poster } = Astro.props;
+---
+
+<figure class="film" data-film>
+  <div class="screen">
+    <video controls playsinline preload="none" width="1920" height="1080" poster={poster} aria-label="BrowserThing film, 46 seconds" aria-describedby="film-text">
+      <source src={src} type="video/mp4" />
+      <a href={src}>Watch the film on GitHub</a>
+    </video>
+    <button type="button" data-play hidden>
+      <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path d="M7 4.2v15.6a.8.8 0 0 0 1.2.7l12.6-7.8a.8.8 0 0 0 0-1.4L8.2 3.5a.8.8 0 0 0-1.2.7Z" /></svg>
+      Play the film
+    </button>
+    <p class="error" role="alert" data-error hidden>The film did not load here. <a href={src}>Open it on GitHub</a>.</p>
+  </div>
+  <figcaption>
+    <span>46 seconds, with sound. <a href={src}>Open the video file</a></span>
+    <span><slot /></span>
+  </figcaption>
+  <p class="sr-only" id="film-text">
+    A browser starts and stops for every session until 1,000 tasks have used 1,000 browsers.
+    The code changes from launch to connect. One warm browser then serves many sessions, each in a clean context,
+    and is replaced after 50 sessions. The film ends with the warm browser reuse benchmark on this page.
+  </p>
+</figure>
+
+<style>
+  .film { margin: 0; }
+  .screen { position: relative; overflow: hidden; background: #000; border-radius: 14px; }
+  video { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; }
+  video:focus-visible { outline: 3px solid #fff; outline-offset: -3px; border-radius: 14px; }
+  button {
+    position: absolute; top: 50%; left: 50%; translate: -50% -50%;
+    display: inline-flex; align-items: center; gap: 12px; padding: 18px 28px 18px 24px;
+    color: var(--field-ink); background: #fff; border: 0; border-radius: 999px;
+    font: 700 19px/1 var(--sans); white-space: nowrap; cursor: pointer; transition: scale .15s;
+  }
+  button[hidden] { display: none; }
+  button:hover { scale: 1.04; }
+  button:focus-visible { outline: 3px solid var(--field); outline-offset: 4px; border-radius: 999px; }
+  button svg { fill: currentColor; }
+  .error { position: absolute; inset: auto 0 0; padding: 14px 20px; color: #fff; background: #000; text-align: center; }
+  .error[hidden] { display: none; }
+  figcaption { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 32px; margin-top: 14px; font-size: 16px; line-height: 1.5; }
+  @media (max-width: 640px) {
+    .screen { border-radius: 10px; }
+    button { gap: 9px; padding: 13px 20px 13px 17px; font-size: 16px; }
+    button svg { width: 20px; height: 20px; }
+  }
+  @media (prefers-reduced-motion: reduce) { button { transition: none; } }
+</style>
+
+<script>
+  for (const film of document.querySelectorAll<HTMLElement>('[data-film]')) {
+    const video = film.querySelector('video')!;
+    const play = film.querySelector<HTMLButtonElement>('[data-play]')!;
+    const error = film.querySelector<HTMLElement>('[data-error]')!;
+    const fail = () => {
+      play.hidden = true;
+      error.hidden = false;
+    };
+    play.hidden = false;
+    video.controls = false;
+    play.addEventListener('click', () => {
+      video.controls = true;
+      video.focus();
+      video.play().catch((reason: DOMException) => {
+        if (reason.name !== 'AbortError') fail();
+      });
+    });
+    video.addEventListener('play', () => {
+      video.controls = true;
+      play.hidden = true;
+    });
+    video.querySelector('source')!.addEventListener('error', fail);
+    video.addEventListener('error', fail);
+  }
+</script>

@@ -1,0 +1,45 @@
+---
+import { Code } from 'astro:components';
+
+interface Props {
+  code: string;
+  lang: 'sh' | 'js';
+  label: string;
+}
+
+const { code, lang, label } = Astro.props;
+---
+
+<div class="command">
+  <Code code={code} lang={lang} theme="github-dark" />
+  <button type="button" data-copy={code} aria-label={`Copy: ${label}`} hidden>Copy</button>
+</div>
+
+<style>
+  .command { position: relative; min-width: 0; background: var(--field-ink); border-radius: 10px; }
+  .command :global(pre) { margin: 0; padding: 22px 88px 22px 24px; overflow-x: auto; background: none !important; border-radius: 10px; font: 14.5px/1.7 var(--mono); }
+  .command :global(pre:focus-visible) { outline: 3px solid #fff; outline-offset: -3px; }
+  .command :global(pre code) { font-size: 1em; }
+  button { position: absolute; top: 12px; right: 12px; min-width: 66px; padding: 8px 12px; color: #fff; background: #34363b; border: 0; border-radius: 7px; font: 600 14px/1.2 var(--sans); cursor: pointer; }
+  button[hidden] { display: none; }
+  button:hover { background: #474a50; }
+  button:focus-visible { outline: 2px solid var(--field); outline-offset: 2px; }
+  @media (max-width: 640px) {
+    .command :global(pre) { padding: 58px 16px 18px; font-size: 13px; }
+  }
+</style>
+
+<script>
+  for (const button of document.querySelectorAll<HTMLButtonElement>('[data-copy]')) {
+    button.hidden = false;
+    button.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(button.dataset.copy!);
+        button.textContent = 'Copied';
+      } catch {
+        button.textContent = 'Failed';
+      }
+      setTimeout(() => (button.textContent = 'Copy'), 1600);
+    });
+  }
+</script>
